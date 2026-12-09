@@ -36,6 +36,7 @@ Route::middleware('assessor.password')->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::resource('targets', TargetController::class)->only(['index', 'store']);
     Route::post('targets/{target}/passive-assessment', [PassiveAssessmentController::class, 'store'])
+        ->middleware('throttle:5,1')
         ->name('targets.passive-assessment');
     Route::resource('findings', FindingController::class)->only(['index', 'store', 'show', 'update']);
     Route::get('imports', [ImportController::class, 'index'])->name('imports.index');

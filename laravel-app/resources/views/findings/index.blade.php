@@ -10,12 +10,18 @@
     <label>Target<select name="target_id" required>@foreach($targets as $target)<option value="{{ $target->id }}">{{ $target->name }}</option>@endforeach</select></label>
     <label>Finding title<input name="title" required></label><label>Affected component<input name="affected_component" required></label>
     <label>Category<select name="category">@foreach(['Authentication','Access Control','Input Validation','Session Management','Information Disclosure','Security Configuration','Business Logic'] as $category)<option>{{ $category }}</option>@endforeach</select></label>
-    <label>Severity<select name="severity"><option>Low</option><option selected>Medium</option><option>High</option><option>Critical</option></select></label>
+    <label>Severity<select name="severity"><option>Informational</option><option>Low</option><option selected>Medium</option><option>High</option><option>Critical</option></select></label>
     <label>Sanitized evidence<textarea name="evidence" rows="4" required></textarea></label><label>Reproduction notes<textarea name="reproduction_notes" rows="3"></textarea></label><label>Remediation<textarea name="remediation" rows="3"></textarea></label>
     <button type="button" class="button" id="draft-ai">Draft with AI assistant</button><button class="button primary" type="submit">Save finding</button>
   </form>@endif
   </article>
   <article class="panel"><p class="eyebrow">Review queue</p><h2>Candidate findings</h2>
+    <form method="get" action="{{ route('findings.index') }}" class="filter-row">
+      <label>Severity<select name="severity"><option value="">All</option>@foreach(['Informational','Low','Medium','High','Critical'] as $severity)<option @selected(request('severity') === $severity)>{{ $severity }}</option>@endforeach</select></label>
+      <label>Status<select name="status"><option value="">All</option>@foreach(['Confirmed','Rejected','Needs Review'] as $status)<option @selected(request('status') === $status)>{{ $status }}</option>@endforeach</select></label>
+      <label>Source<select name="source"><option value="">All</option>@foreach(['Manual','ZAP','Nmap','Passive HTTP'] as $source)<option @selected(request('source') === $source)>{{ $source }}</option>@endforeach</select></label>
+      <button class="button" type="submit">Filter</button>
+    </form>
     @forelse($findings as $finding)<a class="finding-row" href="{{ route('findings.show',$finding) }}"><div><strong>{{ $finding->title }}</strong><small>{{ $finding->target->name }} - {{ $finding->affected_component }}</small></div><div><span class="badge severity-{{ strtolower($finding->severity) }}">{{ $finding->severity }}</span><span class="badge status-{{ Str::slug($finding->status) }}">{{ $finding->status }}</span></div></a>@empty<div class="empty">No findings yet.</div>@endforelse
   </article>
 </section>

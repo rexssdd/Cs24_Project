@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
 use App\Services\AiAdvisoryService;
@@ -26,6 +27,11 @@ class ImportController extends Controller
         ]);
         $raw = $request->file('file')->get();
         $created = 0;
+        $target = Target::findOrFail($validated['target_id']);
+
+        if (! $target->active || trim($target->authorization_ref) === '' || trim((string) $target->owner_approval_ref) === '') {
+            return back()->withErrors(['target_id' => 'The target must be active and have recorded authorization and owner approval.']);
+        }
 
         if ($validated['source'] === 'ZAP') {
             $payload = json_decode($raw, true);
@@ -41,6 +47,7 @@ class ImportController extends Controller
                     'target_id' => $validated['target_id'],
                     'title' => $title,
                     'affected_component' => $component,
+                    'affected_url' => $alert['uri'] ?? null,
                     'category' => 'Application Security',
                     'severity' => $draft['severity'],
                     'status' => 'Needs Review',
@@ -73,6 +80,13 @@ class ImportController extends Controller
                 $created++;
             }
         }
+
+        AssessmentSession::create([
+            'target_id' => $target->id,
+            'name' => $validated['source'].' evidence import',
+            'methodology' => "Imported {$created} candidate observation(s) from an authorized {$validated['source']} assessment export. Evidence was redacted before storage.",
+            'status' => 'Completed',
+        ]);
 
         return redirect()->route('imports.index')->with('success', "Imported {$created} candidate finding(s).");
     }

@@ -11,12 +11,15 @@ use RuntimeException;
 
 class PassiveHttpAssessmentService
 {
-    public function __construct(private DataSanitizer $sanitizer) {}
+    public function __construct(
+        private DataSanitizer $sanitizer,
+        private AiAdvisoryService $ai,
+    ) {}
 
     public function assess(Target $target): int
     {
-        if (! $target->active || trim($target->authorization_ref) === '') {
-            throw new RuntimeException('An active target with a recorded authorization reference is required.');
+        if (! $target->active || trim($target->authorization_ref) === '' || trim((string) $target->owner_approval_ref) === '') {
+            throw new RuntimeException('An active target with recorded authorization and owner or instructor approval is required.');
         }
 
         $parts = parse_url($target->url);
@@ -53,10 +56,20 @@ class PassiveHttpAssessmentService
         }
 
         $headers = array_change_key_case($response->headers(), CASE_LOWER);
-        $issues = $this->headerIssues($headers);
+        $issues = [
+            ...$this->headerIssues($headers),
+            ...$this->cookieIssues($headers['set-cookie'] ?? []),
+        ];
         $status = $response->status();
 
         foreach ($issues as $issue) {
+            $evidence = $this->sanitizer->redact("HTTPS HEAD returned HTTP {$status}. ".$issue['evidence']);
+            $advisory = $this->ai->draft(
+                $issue['title'],
+                $evidence,
+                'Security Configuration',
+                $target->host,
+            );
             $finding = Finding::firstOrNew([
                 'target_id' => $target->id,
                 'title' => $issue['title'],
@@ -69,12 +82,13 @@ class PassiveHttpAssessmentService
 
             $finding->fill([
                 'affected_component' => $target->host,
+                'affected_url' => $target->url,
                 'category' => 'Security Configuration',
                 'severity' => $issue['severity'],
-                'evidence' => $this->sanitizer->redact("HTTPS HEAD returned HTTP {$status}. ".$issue['evidence']),
-                'ai_interpretation' => 'This is a passive response-header observation, not proof of exploitability. Verify the affected application routes and deployment configuration.',
+                'evidence' => $evidence,
+                'ai_interpretation' => $advisory['interpretation'],
                 'reproduction_notes' => 'One HTTPS HEAD request to the registered URL. Redirects were not followed; no crawling or attack payloads were used.',
-                'remediation' => $issue['remediation'],
+                'remediation' => $advisory['remediation'] ?: $issue['remediation'],
             ]);
             $finding->save();
         }
@@ -170,5 +184,57 @@ class PassiveHttpAssessmentService
         }
 
         return $issues;
+    }
+
+    private function cookieIssues(array $cookies): array
+    {
+        $issues = [];
+
+        foreach ($cookies as $cookie) {
+            $parts = array_map('trim', explode(';', $cookie));
+            $cookiePair = array_shift($parts);
+
+            if (! is_string($cookiePair) || ! str_contains($cookiePair, '=')) {
+                continue;
+            }
+
+            [$cookieName] = explode('=', $cookiePair, 2);
+            $attributes = array_map(
+                static fn (string $attribute): string => strtolower(trim(explode('=', $attribute, 2)[0])),
+                $parts,
+            );
+
+            if (! in_array('secure', $attributes, true)) {
+                $issues['Missing Secure cookie attribute'] = [
+                    'title' => 'Cookie missing Secure attribute',
+                    'severity' => 'Low',
+                    'evidence' => 'An HTTPS response set a cookie without the Secure attribute. Cookie values and names were not stored.',
+                    'remediation' => 'Set the Secure attribute on cookies that should only be sent over HTTPS.',
+                ];
+            }
+
+            if (! in_array('samesite', $attributes, true)) {
+                $issues['Missing SameSite cookie attribute'] = [
+                    'title' => 'Cookie missing SameSite attribute',
+                    'severity' => 'Low',
+                    'evidence' => 'An HTTPS response set a cookie without a SameSite attribute. Cookie values and names were not stored.',
+                    'remediation' => 'Set an appropriate SameSite policy, such as Lax, unless the application flow requires another value.',
+                ];
+            }
+
+            if (
+                preg_match('/(?:session|sessid|phpsessid|jsessionid|asp\.net_sessionid|connect\.sid)/i', trim($cookieName))
+                && ! in_array('httponly', $attributes, true)
+            ) {
+                $issues['Missing HttpOnly session cookie attribute'] = [
+                    'title' => 'Session cookie missing HttpOnly attribute',
+                    'severity' => 'Medium',
+                    'evidence' => 'An HTTPS response set a session-like cookie without the HttpOnly attribute. Cookie values and names were not stored.',
+                    'remediation' => 'Set HttpOnly on session cookies unless client-side access is explicitly required.',
+                ];
+            }
+        }
+
+        return array_values($issues);
     }
 }

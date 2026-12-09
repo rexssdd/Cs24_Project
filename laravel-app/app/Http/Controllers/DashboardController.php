@@ -16,9 +16,16 @@ class DashboardController extends Controller
         $sessions = AssessmentSession::with('target')->latest()->get();
         $summary = [
             'targets' => $targets->count(),
+            'sessions' => $sessions->count(),
             'findings' => $findings->count(),
             'confirmed' => $findings->where('status', 'Confirmed')->count(),
+            'rejected' => $findings->where('status', 'Rejected')->count(),
+            'needs_review' => $findings->where('status', 'Needs Review')->count(),
             'critical' => $findings->where('severity', 'Critical')->count(),
+            'high' => $findings->where('severity', 'High')->count(),
+            'medium' => $findings->where('severity', 'Medium')->count(),
+            'low' => $findings->where('severity', 'Low')->count(),
+            'informational' => $findings->where('severity', 'Informational')->count(),
         ];
 
         return view('dashboard', compact('targets', 'findings', 'sessions', 'summary'));

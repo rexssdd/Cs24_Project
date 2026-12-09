@@ -20,7 +20,7 @@
         </section>
         <section>
             <h3>Live passive check scope</h3>
-            <p>The built-in check sends one HTTPS HEAD request to the registered URL and permitted port. It does not follow redirects, crawl pages, submit forms, send attack payloads, or attempt exploitation. It reviews a small set of response security headers and records candidate findings for human verification. Private and reserved network addresses are blocked.</p>
+            <p>The built-in check sends one HTTPS HEAD request to the registered URL and permitted port. It does not follow redirects, crawl pages, submit forms, send attack payloads, or attempt exploitation. It reviews a small set of response security headers and cookie attributes, storing candidate observations for human verification without retaining cookie names or values. Private and reserved network addresses are blocked. This is a limited passive posture check, not a comprehensive vulnerability scan; use an authorized OWASP ZAP assessment and import its results for deeper lab testing.</p>
         </section>
         <section>
             <h3>Framework references</h3>

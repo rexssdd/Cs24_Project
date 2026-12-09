@@ -9,15 +9,18 @@
       <label>Authorized URL<input name="url" type="url" value="{{ old('url') }}" placeholder="https://coolmaster.local" required></label>
       <label>Permitted ports<input name="permitted_ports" value="{{ old('permitted_ports') }}" placeholder="80, 443"></label>
       <label>Authorization reference<input name="authorization_ref" value="{{ old('authorization_ref') }}" placeholder="Signed approval or instructor authorization" required></label>
+      <label>Owner or instructor approval<input name="owner_approval_ref" value="{{ old('owner_approval_ref') }}" placeholder="Owner/instructor approval reference" required></label>
       <label>Approved modules<textarea name="module_boundaries" rows="4" placeholder="Booking, owner/manager login, inventory, customer records, reports" required>{{ old('module_boundaries') }}</textarea></label>
+      <label>Scope exclusions<textarea name="scope_exclusions" rows="3" placeholder="Production records, public websites, excluded URLs">{{ old('scope_exclusions') }}</textarea></label>
+      <label>Assessment notes<textarea name="assessment_notes" rows="3" placeholder="Synthetic accounts and authorized laboratory constraints">{{ old('assessment_notes') }}</textarea></label>
       <button class="button primary" type="submit">Register target</button>
     </form>
   </article>
   <article class="panel"><p class="eyebrow">Registered assets</p><h2>Scope records</h2>
-    @forelse($targets as $target)<div class="scope-card"><div><strong>{{ $target->name }}</strong><span class="badge status-confirmed">Registered</span></div><small>{{ $target->url }}</small><p><b>Ports:</b> {{ $target->permitted_ports ?: 'None' }}</p><p><b>Authorization:</b> {{ $target->authorization_ref }}</p><p><b>Boundaries:</b> {{ $target->module_boundaries }}</p>
+    @forelse($targets as $target)<div class="scope-card"><div><strong>{{ $target->name }}</strong><span class="badge status-confirmed">Registered</span>    </div><small>{{ $target->url }}</small><p><b>Ports:</b> {{ $target->permitted_ports ?: 'None' }}</p><p><b>Authorization:</b> {{ $target->authorization_ref }}</p><p><b>Owner approval:</b> {{ $target->owner_approval_ref ?: 'Not recorded' }}</p><p><b>Boundaries:</b> {{ $target->module_boundaries }}</p><p><b>Exclusions:</b> {{ $target->scope_exclusions ?: 'None recorded' }}</p><p><b>Notes:</b> {{ $target->assessment_notes ?: 'None' }}</p>
       <form method="post" action="{{ route('targets.passive-assessment', $target) }}" class="scope-assessment-form">@csrf
-        <button class="button primary" type="submit">Run passive HTTPS check</button>
-        <small>Single in-scope request; no crawling or attack payloads.</small>
+        <button class="button primary" type="submit">Assess website (passive)</button>
+        <small>One HTTPS HEAD request to the registered URL. Reviews response headers and cookie flags only; no crawling, login attempts, payloads, or exploitation. Observations require human review.</small>
       </form>
     </div>@empty<div class="empty">No scope records found.</div>@endforelse
   </article>

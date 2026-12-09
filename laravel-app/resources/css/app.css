@@ -148,28 +148,113 @@ main {
 
 .metrics {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
     gap: 16px;
     margin-bottom: 18px
 }
 
-.metrics article {
+.metric-card {
+    --metric-color: var(--blue);
+    --metric-tint: #edf1ff;
+    min-width: 0;
+    min-height: 124px;
     background: white;
     border: 1px solid var(--line);
+    border-left: 4px solid var(--metric-color);
     border-radius: 12px;
-    padding: 20px;
-    box-shadow: 0 8px 24px rgba(25, 38, 62, .035)
+    padding: 17px 18px;
+    box-shadow: 0 8px 24px rgba(25, 38, 62, .035);
+    transition: transform .18s ease, box-shadow .18s ease
 }
 
-.metrics small {
-    display: block;
+.metric-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px rgba(25, 38, 62, .09)
+}
+
+.metric-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px
+}
+
+.metric-heading small {
     color: var(--muted)
 }
 
-.metrics strong {
+.metric-icon {
+    display: grid;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border-radius: 10px;
+    color: var(--metric-color);
+    background: var(--metric-tint)
+}
+
+.metric-icon svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round
+}
+
+.metric-card strong {
     display: block;
-    margin-top: 6px;
-    font-size: 28px
+    margin-top: 8px;
+    color: var(--navy);
+    font-size: 29px;
+    line-height: 1
+}
+
+.metric-blue {
+    --metric-color: #315efb;
+    --metric-tint: #edf1ff
+}
+
+.metric-cyan {
+    --metric-color: #087f9d;
+    --metric-tint: #e4f8fc
+}
+
+.metric-purple {
+    --metric-color: #7952bd;
+    --metric-tint: #f1eaff
+}
+
+.metric-green {
+    --metric-color: #16875a;
+    --metric-tint: #e8f7ef
+}
+
+.metric-amber {
+    --metric-color: #a86200;
+    --metric-tint: #fff4d8
+}
+
+.metric-red {
+    --metric-color: #cf3f4f;
+    --metric-tint: #fdebed
+}
+
+.metric-critical {
+    --metric-color: #a3102a;
+    --metric-tint: #ffe5e9
+}
+
+.metric-high {
+    --metric-color: #c35410;
+    --metric-tint: #fff0e6
+}
+
+.metric-slate {
+    --metric-color: #58677c;
+    --metric-tint: #edf1f5
 }
 
 .grid-two {

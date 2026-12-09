@@ -19,7 +19,10 @@ class TargetController extends Controller
             'url' => 'required|url|max:500',
             'permitted_ports' => 'nullable|string|max:500',
             'authorization_ref' => 'required|string|max:500',
+            'owner_approval_ref' => 'required|string|max:500',
             'module_boundaries' => 'required|string|max:5000',
+            'scope_exclusions' => 'nullable|string|max:5000',
+            'assessment_notes' => 'nullable|string|max:5000',
         ]);
 
         $parsed = parse_url($validated['url']);
