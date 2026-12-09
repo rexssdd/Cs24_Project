@@ -53,4 +53,4 @@ Route::get('/api/status', function () {
         'targets' => Target::count(),
         'findings' => Finding::count(),
     ]);
-});
+})->middleware('assessor.password');

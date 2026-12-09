@@ -17,6 +17,10 @@ class AssessorPassword
     {
         $password = config('app.assessor_password');
         if (! $password) {
+            if (config('app.env') === 'production') {
+                abort(503, 'Assessor access is not configured.');
+            }
+
             return $next($request);
         }
         if (! $request->session()->get('assessor_authenticated')) {
