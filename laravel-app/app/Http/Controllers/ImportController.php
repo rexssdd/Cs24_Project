@@ -53,7 +53,7 @@ class ImportController extends Controller
             }
         } else {
             foreach (preg_split('/\R/', $raw) as $line) {
-                if (!str_contains(strtolower($line), '/tcp') || !preg_match('/\bopen\b/i', $line)) {
+                if (! str_contains(strtolower($line), '/tcp') || ! preg_match('/\bopen\b/i', $line)) {
                     continue;
                 }
                 $draft = $ai->draft('Exposed service: '.$line, $line, 'Security Configuration', 'Authorized host');

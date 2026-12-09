@@ -23,7 +23,7 @@ class TargetController extends Controller
         ]);
 
         $parsed = parse_url($validated['url']);
-        if (!in_array($parsed['scheme'] ?? '', ['http', 'https'], true) || !isset($parsed['host'])) {
+        if (! in_array($parsed['scheme'] ?? '', ['http', 'https'], true) || ! isset($parsed['host'])) {
             return back()->withErrors(['url' => 'URL must use HTTP or HTTPS.'])->withInput();
         }
 

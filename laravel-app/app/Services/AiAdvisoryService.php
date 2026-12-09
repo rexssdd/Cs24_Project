@@ -6,9 +6,7 @@ use Illuminate\Support\Facades\Http;
 
 class AiAdvisoryService
 {
-    public function __construct(private DataSanitizer $sanitizer)
-    {
-    }
+    public function __construct(private DataSanitizer $sanitizer) {}
 
     public function draft(string $title, string $evidence, string $category, string $component): array
     {
@@ -35,6 +33,7 @@ class AiAdvisoryService
                         $severity = in_array($parsed['severity'] ?? '', ['Low', 'Medium', 'High', 'Critical'], true)
                             ? $parsed['severity']
                             : 'Medium';
+
                         return [
                             'interpretation' => $this->sanitizer->redact($parsed['interpretation'] ?? ''),
                             'remediation' => $this->sanitizer->redact($parsed['remediation'] ?? ''),
@@ -59,6 +58,7 @@ class AiAdvisoryService
         if (str_contains($combined, 'cookie') || str_contains($combined, 'session')) {
             return ['interpretation' => 'Session or cookie behavior may expose authenticated state.', 'remediation' => 'Use Secure, HttpOnly, and SameSite cookies and invalidate sessions on logout.', 'severity' => 'High'];
         }
+
         return [
             'interpretation' => 'The observed evidence may indicate a weakness in '.($component ?: 'the affected component').', but it requires manual verification.',
             'remediation' => 'Review the affected workflow, collect reproducible evidence, and apply the appropriate secure control.',

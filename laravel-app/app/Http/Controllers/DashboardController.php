@@ -20,6 +20,7 @@ class DashboardController extends Controller
             'confirmed' => $findings->where('status', 'Confirmed')->count(),
             'critical' => $findings->where('severity', 'Critical')->count(),
         ];
+
         return view('dashboard', compact('targets', 'findings', 'sessions', 'summary'));
     }
 
@@ -31,6 +32,7 @@ class DashboardController extends Controller
             'methodology' => 'required|string|max:5000',
         ]);
         AssessmentSession::create($validated);
+
         return redirect()->route('dashboard')->with('success', 'Assessment session recorded.');
     }
 }

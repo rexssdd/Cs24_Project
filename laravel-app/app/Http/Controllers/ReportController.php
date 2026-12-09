@@ -19,6 +19,7 @@ class ReportController extends Controller
             ->latest()
             ->get();
         $sessions = $target ? $target->sessions()->latest()->get() : collect();
+
         return view('report.index', compact('target', 'findings', 'sessions'));
     }
 
@@ -28,6 +29,7 @@ class ReportController extends Controller
             ->when($request->integer('target_id'), fn ($query, $id) => $query->where('target_id', $id))
             ->latest()
             ->get();
+
         return response()->streamDownload(function () use ($findings) {
             $output = fopen('php://output', 'w');
             fputcsv($output, ['ID', 'Title', 'Target', 'Component', 'Category', 'Severity', 'Status', 'Source', 'Evidence', 'Remediation']);

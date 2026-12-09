@@ -1,4 +1,3 @@
-import './bootstrap';
 
 document.querySelector('#draft-ai')?.addEventListener('click', async () => {
   const form = document.querySelector('#finding-form');

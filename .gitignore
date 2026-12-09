@@ -1,4 +1,14 @@
+/laravel-app/node_modules/
+/laravel-app/vendor/
+/laravel-app/.env
+/laravel-app/public/build/
+/laravel-app/storage/*.key
+/laravel-app/storage/logs/*.log
+/.venv/
+/.venv-1/
+/instance/
+/static/
+/templates/
+/tests/
 __pycache__/
 *.pyc
-coolmaster.db
-.venv/

@@ -41,12 +41,14 @@ class FindingController extends Controller
             'ai_interpretation' => $draft['interpretation'],
             'source' => 'Manual',
         ]);
+
         return redirect()->route('findings.show', $finding);
     }
 
     public function show(Finding $finding)
     {
         $finding->load('target');
+
         return view('findings.show', compact('finding'));
     }
 
@@ -63,6 +65,7 @@ class FindingController extends Controller
             'justification' => $sanitizer->redact($validated['justification'] ?? ''),
             'remediation' => $sanitizer->redact($validated['remediation'] ?? ''),
         ]);
+
         return redirect()->route('findings.show', $finding)->with('success', 'Finding verification saved.');
     }
 
@@ -80,6 +83,7 @@ class FindingController extends Controller
             $validated['category'] ?? '',
             $validated['affected_component'] ?? '',
         );
+
         return response()->json([...$result, 'disclaimer' => 'Advisory only; a human assessor must verify this finding.']);
     }
 }

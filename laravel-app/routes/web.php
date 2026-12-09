@@ -1,27 +1,33 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\TargetController;
 use App\Http\Controllers\FindingController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\TargetController;
+use App\Models\Finding;
+use App\Models\Target;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/login', function () {
     return view('login');
 })->name('login');
 
-Route::post('/login', function (\Illuminate\Http\Request $request) {
+Route::post('/login', function (Request $request) {
     $password = config('app.assessor_password');
     if ($password && hash_equals((string) $password, (string) $request->input('password'))) {
         $request->session()->put('assessor_authenticated', true);
+
         return redirect()->route('dashboard');
     }
+
     return back()->withErrors(['password' => 'Invalid access password.']);
 });
 
-Route::post('/logout', function (\Illuminate\Http\Request $request) {
+Route::post('/logout', function (Request $request) {
     $request->session()->forget('assessor_authenticated');
+
     return redirect()->route('login');
 })->name('logout');
 
@@ -41,7 +47,7 @@ Route::middleware('assessor.password')->group(function () {
 Route::get('/api/status', function () {
     return response()->json([
         'status' => 'ok',
-        'targets' => \App\Models\Target::count(),
-        'findings' => \App\Models\Finding::count(),
+        'targets' => Target::count(),
+        'findings' => Finding::count(),
     ]);
 });

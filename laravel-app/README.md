@@ -4,6 +4,8 @@ Laravel application for authorized CoolMaster security assessment, findings veri
 
 ## Local setup
 
+Run these commands from the Laravel project directory (`C:\projects\Cs24_Project\laravel-app`):
+
 ```powershell
 composer install
 copy .env.example .env
@@ -12,6 +14,12 @@ php artisan migrate
 npm install
 npm run build
 php artisan serve
+```
+
+If PowerShell says `composer` is not recognized, restart the VS Code terminal. Composer is installed at `C:\ProgramData\ComposerSetup\bin\composer.bat` in this environment; you can call it directly:
+
+```powershell
+& 'C:\ProgramData\ComposerSetup\bin\composer.bat' install
 ```
 
 Set `APP_PASSWORD` to a strong password. Set `OPENAI_API_KEY` to enable external AI analysis; if omitted, the application uses a local deterministic advisory assistant.
