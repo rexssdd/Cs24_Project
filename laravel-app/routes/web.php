@@ -3,6 +3,7 @@
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FindingController;
 use App\Http\Controllers\ImportController;
+use App\Http\Controllers\PassiveAssessmentController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TargetController;
 use App\Models\Finding;
@@ -34,6 +35,8 @@ Route::post('/logout', function (Request $request) {
 Route::middleware('assessor.password')->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::resource('targets', TargetController::class)->only(['index', 'store']);
+    Route::post('targets/{target}/passive-assessment', [PassiveAssessmentController::class, 'store'])
+        ->name('targets.passive-assessment');
     Route::resource('findings', FindingController::class)->only(['index', 'store', 'show', 'update']);
     Route::get('imports', [ImportController::class, 'index'])->name('imports.index');
     Route::post('imports', [ImportController::class, 'store'])->name('imports.store');

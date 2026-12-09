@@ -1,6 +1,6 @@
 # CoolMaster AI-Assisted Security Assessment
 
-Laravel application for authorized CoolMaster security assessment, findings verification, Nmap/ZAP evidence import, AI advisory analysis, and report generation.
+Laravel application for authorized CoolMaster security assessment, including a bounded passive HTTPS check, findings verification, Nmap/ZAP evidence import, AI advisory analysis, and report generation.
 
 ## Local setup
 
@@ -30,4 +30,4 @@ Use the included `Dockerfile` and `render.yaml`.
 
 Set `DATABASE_URL` to the Supabase PostgreSQL connection URI, `APP_KEY` to a Laravel application key, and `APP_PASSWORD` to a strong assessor password.
 
-This implementation imports exported Nmap and ZAP evidence. Direct execution is intentionally not exposed from the web UI.
+The live check makes one HTTPS HEAD request to the registered URL and permitted port to review response security headers. It does not follow redirects, crawl, submit forms, send attack payloads, or exploit vulnerabilities. Private and reserved network targets are blocked. Nmap and ZAP evidence can be imported from authorized assessments.
