@@ -2,6 +2,7 @@ services:
   - type: web
     name: coolmaster-assessment
     runtime: docker
+    rootDir: laravel-app
     dockerfilePath: ./Dockerfile
     healthCheckPath: /up
     envVars:

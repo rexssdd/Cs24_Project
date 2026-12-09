@@ -1,13 +1,26 @@
+FROM node:22-alpine AS frontend
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM composer:2 AS dependencies
+WORKDIR /app
+COPY . .
+RUN composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+
 FROM php:8.5-cli
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq-dev libonig-dev libxml2-dev libzip-dev libicu-dev \
+    && docker-php-ext-install pdo_pgsql mbstring xml zip intl \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN apt-get update && apt-get install -y git unzip libpq-dev libonig-dev libxml2-dev libzip-dev nmap && docker-php-ext-install pdo_pgsql pdo_mysql mbstring xml zip
-
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-COPY . /var/www/html
 WORKDIR /var/www/html
+COPY --from=dependencies /app /var/www/html
+COPY --from=frontend /app/public/build /var/www/html/public/build
 
-RUN composer install --no-dev --optimize-autoloader --no-interaction
-RUN php artisan config:cache && php artisan route:cache && php artisan view:cache
+RUN php artisan view:cache
 
 EXPOSE 10000
-CMD php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=10000
+CMD ["sh", "-c", "php artisan migrate --force && exec php artisan serve --host=0.0.0.0 --port=${PORT:-10000}"]
