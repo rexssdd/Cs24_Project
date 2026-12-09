@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block heading %}Methodology and documentation{% endblock %}
+{% block content %}
+<article class="report-document">
+  <header><p class="eyebrow">Project framework</p><h2>CoolMaster Assessment Methodology</h2></header>
+  <section><h3>Assessment process</h3><ol><li>Define scope and record written authorization.</li><li>Register only the approved host, URL, ports, and modules.</li><li>Run controlled Nmap or ZAP work or import their sanitized exports.</li><li>Use AI to draft interpretations and remediation; never treat them as verified.</li><li>Review evidence and mark findings Confirmed, Rejected, or Needs Review.</li><li>Generate the final report with limitations and assessor notes.</li></ol></section>
+  <section><h3>Framework references</h3><p>OWASP Web Security Testing Guide, OWASP Top 10, and NIST SP 800-115 guide the process. They do not prove that a specific CoolMaster function is vulnerable.</p></section>
+  <section><h3>Data protection</h3><p>Credentials, cookies, tokens, email addresses, and common phone numbers are redacted before storage or AI requests. External AI transmission requires an approved API key and should remain limited to sanitized evidence excerpts.</p></section>
+  <section><h3>Deployment</h3><p>Set <code>DATABASE_URL</code> to a Supabase PostgreSQL connection string, <code>SECRET_KEY</code> to a random secret, and optionally set <code>OPENAI_API_KEY</code>. Keep <code>ENABLE_TOOL_EXECUTION=false</code> for hosted deployments unless tool execution is explicitly required on an isolated private assessor network.</p></section>
+</article>
+{% endblock %}

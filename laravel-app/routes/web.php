@@ -1,0 +1,47 @@
+<?php
+
+use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\TargetController;
+use App\Http\Controllers\FindingController;
+use App\Http\Controllers\ImportController;
+use App\Http\Controllers\ReportController;
+
+Route::get('/login', function () {
+    return view('login');
+})->name('login');
+
+Route::post('/login', function (\Illuminate\Http\Request $request) {
+    $password = config('app.assessor_password');
+    if ($password && hash_equals((string) $password, (string) $request->input('password'))) {
+        $request->session()->put('assessor_authenticated', true);
+        return redirect()->route('dashboard');
+    }
+    return back()->withErrors(['password' => 'Invalid access password.']);
+});
+
+Route::post('/logout', function (\Illuminate\Http\Request $request) {
+    $request->session()->forget('assessor_authenticated');
+    return redirect()->route('login');
+})->name('logout');
+
+Route::middleware('assessor.password')->group(function () {
+    Route::get('/', DashboardController::class)->name('dashboard');
+    Route::resource('targets', TargetController::class)->only(['index', 'store']);
+    Route::resource('findings', FindingController::class)->only(['index', 'store', 'show', 'update']);
+    Route::get('imports', [ImportController::class, 'index'])->name('imports.index');
+    Route::post('imports', [ImportController::class, 'store'])->name('imports.store');
+    Route::get('report', [ReportController::class, 'index'])->name('report.index');
+    Route::get('report.csv', [ReportController::class, 'csv'])->name('report.csv');
+    Route::get('documentation', fn () => view('documentation'))->name('documentation');
+    Route::post('sessions', [DashboardController::class, 'storeSession'])->name('sessions.store');
+    Route::post('ai/draft', [FindingController::class, 'draft'])->name('ai.draft');
+});
+
+Route::get('/api/status', function () {
+    return response()->json([
+        'status' => 'ok',
+        'targets' => \App\Models\Target::count(),
+        'findings' => \App\Models\Finding::count(),
+    ]);
+});

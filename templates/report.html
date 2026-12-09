@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block heading %}Assessment report{% endblock %}
+{% block content %}
+<div class="report-actions"><button class="button" onclick="window.print()">Print / save PDF</button>{% if target %}<a class="button" href="/report.csv?target_id={{ target.id }}">Export CSV</a>{% else %}<a class="button" href="/report.csv">Export CSV</a>{% endif %}</div>
+<article class="report-document">
+  <header><p class="eyebrow">CoolMaster: Service and Installation System</p><h2>Security Assessment Report</h2><p>Generated {{ findings|length and "from recorded evidence" or "with no findings recorded" }}</p></header>
+  {% if target %}
+  <section><h3>Authorization and scope</h3><dl class="detail-grid"><dt>Target</dt><dd>{{ target.name }}</dd><dt>URL</dt><dd>{{ target.url }}</dd><dt>Host</dt><dd>{{ target.host }}</dd><dt>Permitted ports</dt><dd>{{ target.permitted_ports or "Not specified" }}</dd><dt>Authorization</dt><dd>{{ target.authorization_ref }}</dd><dt>Module boundaries</dt><dd>{{ target.module_boundaries }}</dd></dl></section>
+  {% endif %}
+  <section><h3>Methodology</h3><p>Scope definition, reconnaissance, controlled scanning, security assessment, local AI-assisted analysis, human verification, risk assessment, and report generation. AI recommendations are advisory and have not replaced assessor judgment.</p></section>
+  <section><h3>Findings</h3>
+  {% if findings %}
+    {% for finding in findings %}<div class="report-finding"><h4>{{ finding.title }} <span class="badge">{{ finding.severity }}</span></h4><p><b>Status:</b> {{ finding.status }} | <b>Component:</b> {{ finding.affected_component }} | <b>Source:</b> {{ finding.source }}</p><p><b>Evidence:</b> {{ finding.evidence }}</p><p><b>Assessor justification:</b> {{ finding.justification or "Not recorded" }}</p><p><b>Remediation:</b> {{ finding.remediation or "Not recorded" }}</p></div>{% endfor %}
+  {% else %}<p>No findings are available for this report.</p>{% endif %}
+  </section>
+  <section><h3>Limitations</h3><p>Results depend on the available CoolMaster build, approved test accounts, laboratory access, and tool coverage. Only synthetic data and authorized non-destructive testing should be used. This report does not authorize testing of unrelated systems.</p></section>
+</article>
+{% endblock %}

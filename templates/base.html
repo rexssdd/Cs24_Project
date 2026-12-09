@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}CoolMaster Assessment{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">CM</span><div><strong>CoolMaster</strong><small>Security Assessment</small></div></div>
+    <nav>
+      <a href="{{ url_for('dashboard') }}">Dashboard</a>
+      <a href="{{ url_for('targets') }}">Targets & scope</a>
+      <a href="{{ url_for('findings') }}">Findings</a>
+      <a href="{{ url_for('imports') }}">Import results</a>
+      <a href="{{ url_for('report') }}">Assessment report</a>
+      <a href="{{ url_for('documentation') }}">Documentation</a>
+    </nav>
+  </aside>
+  <main>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Authorized laboratory assessment</p>
+        <h1>{% block heading %}Dashboard{% endblock %}</h1>
+      </div>
+      <span class="authorization"><span></span> Authorized testing</span>
+    </header>
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

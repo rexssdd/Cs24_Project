@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block heading %}Finding review{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('findings') }}">&#8592; Back to findings</a>
+<section class="grid-two detail-layout">
+  <article class="panel">
+    <div class="panel-head"><div><p class="eyebrow">{{ finding.source }} finding</p><h2>{{ finding.title }}</h2></div><span class="badge severity-{{ finding.severity|lower|replace(' ', '-') }}">{{ finding.severity }}</span></div>
+    <dl class="detail-grid"><dt>Target</dt><dd>{{ finding.target_name }}</dd><dt>Affected component</dt><dd>{{ finding.affected_component }}</dd><dt>Category</dt><dd>{{ finding.category }}</dd><dt>Status</dt><dd>{{ finding.status }}</dd></dl>
+    <h3>Sanitized evidence</h3><pre>{{ finding.evidence }}</pre>
+    <h3>Reproduction notes</h3><p>{{ finding.reproduction_notes or "No reproduction notes recorded." }}</p>
+  </article>
+
+  <article class="panel">
+    <p class="eyebrow">Advisory analysis</p><h2>AI interpretation</h2>
+    <div class="ai-box">{{ finding.ai_interpretation or "No AI interpretation has been generated." }}</div>
+    <form method="post" class="verify-form">
+      <label>Verification status<select name="status"><option {% if finding.status == 'Confirmed' %}selected{% endif %}>Confirmed</option><option {% if finding.status == 'Rejected' %}selected{% endif %}>Rejected</option><option {% if finding.status == 'Needs Review' %}selected{% endif %}>Needs Review</option></select></label>
+      <label>Validated severity<select name="severity"><option {% if finding.severity == 'Low' %}selected{% endif %}>Low</option><option {% if finding.severity == 'Medium' %}selected{% endif %}>Medium</option><option {% if finding.severity == 'High' %}selected{% endif %}>High</option><option {% if finding.severity == 'Critical' %}selected{% endif %}>Critical</option></select></label>
+      <label>Assessor justification<textarea name="justification" rows="4">{{ finding.justification }}</textarea></label>
+      <label>Remediation guidance<textarea name="remediation" rows="4">{{ finding.remediation }}</textarea></label>
+      <button class="button primary" type="submit">Save verification</button>
+    </form>
+  </article>
+</section>
+{% endblock %}

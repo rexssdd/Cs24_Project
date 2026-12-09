@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block heading %}Import assessment results{% endblock %}
+{% block content %}
+{% if message %}<div class="alert success">{{ message }}</div>{% endif %}
+<article class="panel form-panel import-panel">
+  <p class="eyebrow">Evidence ingestion</p><h2>Import Nmap or ZAP output</h2>
+  {% if targets %}
+  <form method="post" enctype="multipart/form-data">
+    <label>Target<select name="target_id" required>{% for target in targets %}<option value="{{ target.id }}">{{ target.name }}</option>{% endfor %}</select></label>
+    <label>Tool<select name="source"><option value="ZAP">OWASP ZAP JSON</option><option value="Nmap">Nmap normal output (.txt)</option></select></label>
+    <label>Export file<input type="file" name="file" required></label>
+    <button class="button primary" type="submit">Import candidate findings</button>
+  </form>
+  {% else %}<div class="empty">Register a target before importing tool results.</div>{% endif %}
+</article>
+{% endblock %}
