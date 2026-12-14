@@ -16,25 +16,30 @@ class TargetController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:150',
-            'url' => 'required|url|max:500',
-            'permitted_ports' => 'nullable|string|max:500',
-            'authorization_ref' => 'required|string|max:500',
-            'owner_approval_ref' => 'required|string|max:500',
+            'url' => 'required|url|max:255',
+            'permitted_ports' => ['nullable', 'string', 'max:255', 'regex:/^\d{1,5}(?:\s*,\s*\d{1,5})*$/'],
+            'authorization_ref' => 'required|string|max:255',
+            'owner_approval_ref' => 'required|string|max:255',
             'module_boundaries' => 'required|string|max:5000',
             'scope_exclusions' => 'nullable|string|max:5000',
             'assessment_notes' => 'nullable|string|max:5000',
         ]);
 
         $parsed = parse_url($validated['url']);
-        if (! in_array($parsed['scheme'] ?? '', ['http', 'https'], true) || ! isset($parsed['host'])) {
-            return back()->withErrors(['url' => 'URL must use HTTP or HTTPS.'])->withInput();
+        if (! in_array($parsed['scheme'] ?? '', ['http', 'https'], true) || ! isset($parsed['host']) || isset($parsed['user']) || isset($parsed['pass']) || isset($parsed['query']) || isset($parsed['fragment'])) {
+            return back()->withErrors(['url' => 'Use an HTTP or HTTPS URL without credentials, a query, or a fragment.'])->withInput();
         }
 
-        $ports = array_filter(array_unique(array_map('trim', explode(',', $validated['permitted_ports'] ?? ''))));
+        $defaultPort = $parsed['port'] ?? ($parsed['scheme'] === 'https' ? 443 : 80);
+        $ports = array_unique(array_map('intval', explode(',', $validated['permitted_ports'] ?? (string) $defaultPort)));
+        $portList = implode(', ', $ports);
+        if (min($ports) < 1 || max($ports) > 65535 || ! in_array($defaultPort, $ports, true) || strlen($portList) > 255) {
+            return back()->withErrors(['permitted_ports' => 'Ports must be 1 to 65535 and include the registered URL port.'])->withInput();
+        }
         Target::create([
             ...$validated,
             'host' => $parsed['host'],
-            'permitted_ports' => implode(', ', $ports),
+            'permitted_ports' => $portList,
             'active' => true,
         ]);
 

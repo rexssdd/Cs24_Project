@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class AssessmentSession extends Model
 {
-    protected $fillable = ['target_id', 'name', 'methodology', 'status'];
+    protected $fillable = ['target_id', 'name', 'methodology', 'status', 'category', 'evidence'];
 
     public function target()
     {

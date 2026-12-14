@@ -22,5 +22,5 @@ services:
         value: pgsql
       - key: DATABASE_URL
         sync: false
-      - key: OPENAI_API_KEY
+      - key: GROQ_API_KEY
         sync: false

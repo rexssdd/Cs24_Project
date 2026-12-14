@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AssessmentAdvisoryController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FindingController;
 use App\Http\Controllers\ImportController;
@@ -45,7 +46,10 @@ Route::middleware('assessor.password')->group(function () {
     Route::get('report.csv', [ReportController::class, 'csv'])->name('report.csv');
     Route::get('documentation', fn () => view('documentation'))->name('documentation');
     Route::post('sessions', [DashboardController::class, 'storeSession'])->name('sessions.store');
-    Route::post('ai/draft', [FindingController::class, 'draft'])->name('ai.draft');
+    Route::post('ai/draft', [FindingController::class, 'draft'])->middleware('throttle:8,1')->name('ai.draft');
+    Route::post('findings/{finding}/advisory', [AssessmentAdvisoryController::class, 'analyze'])->middleware('throttle:8,1')->name('findings.advisory');
+    Route::post('targets/{target}/advisory', [AssessmentAdvisoryController::class, 'summarize'])->middleware('throttle:8,1')->name('report.advisory');
+    Route::post('targets/{target}/advisory/approve', [AssessmentAdvisoryController::class, 'approve'])->name('report.advisory.approve');
 });
 
 Route::get('/api/status', function () {

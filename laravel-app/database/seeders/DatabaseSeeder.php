@@ -38,6 +38,7 @@ class DatabaseSeeder extends Seeder
                 'module_boundaries' => 'Booking, Authentication, Technician assignment, Inventory, Customer records, Reports and analytics',
                 'scope_exclusions' => 'Public internet, production customer records, denial-of-service testing, destructive exploitation',
                 'assessment_notes' => 'Synthetic demonstration data only. Dedicated demo accounts must be used.',
+                'is_demo' => true,
                 'active' => true,
             ],
         );

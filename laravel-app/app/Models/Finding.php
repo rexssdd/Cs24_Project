@@ -6,6 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class Finding extends Model
 {
+    public const CATEGORIES = [
+        'Security Configuration', 'Authentication', 'Input Validation', 'Exposed Files',
+        'Access Control', 'Session Management', 'Information Disclosure', 'Business Logic',
+    ];
+
+    public const SEVERITIES = ['Critical', 'High', 'Medium', 'Low', 'Informational'];
+
     protected $fillable = [
         'target_id', 'title', 'affected_component', 'category', 'severity',
         'status', 'evidence', 'ai_interpretation', 'reproduction_notes',
@@ -15,7 +22,7 @@ class Finding extends Model
 
     protected function casts(): array
     {
-        return ['verified_at' => 'datetime'];
+        return ['verified_at' => 'datetime', 'ai_advisory' => 'array'];
     }
 
     public function target()

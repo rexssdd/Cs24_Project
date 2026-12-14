@@ -18,7 +18,7 @@ class PassiveHttpAssessmentService
 
     public function assess(Target $target): int
     {
-        if (! $target->active || trim($target->authorization_ref) === '' || trim((string) $target->owner_approval_ref) === '') {
+        if (! $target->hasRecordedAuthorization()) {
             throw new RuntimeException('An active target with recorded authorization and owner or instructor approval is required.');
         }
 
@@ -35,9 +35,11 @@ class PassiveHttpAssessmentService
             throw new RuntimeException('The registered URL host does not match the authorized target host.');
         }
 
-        $permittedPorts = array_filter(array_map('intval', explode(',', $target->permitted_ports)));
-        if (! in_array((int) $port, $permittedPorts, true)) {
+        if (! $target->permitsPort((int) $port)) {
             throw new RuntimeException('The URL port is not listed in this target’s permitted ports.');
+        }
+        if ($target->is_demo || ! $target->permitsUrl($target->url)) {
+            throw new RuntimeException('This URL is excluded from live assessment.');
         }
 
         $this->assertPublicHost($host);
@@ -69,18 +71,21 @@ class PassiveHttpAssessmentService
                 $evidence,
                 'Security Configuration',
                 $target->host,
+                useGroq: false,
             );
             $finding = Finding::firstOrNew([
                 'target_id' => $target->id,
                 'title' => $issue['title'],
                 'source' => 'Passive HTTP',
+                'evidence' => $evidence,
             ]);
 
-            if (! $finding->exists) {
-                $finding->status = 'Needs Review';
+            if ($finding->exists) {
+                continue;
             }
 
             $finding->fill([
+                'status' => 'Needs Review',
                 'affected_component' => $target->host,
                 'affected_url' => $target->url,
                 'category' => 'Security Configuration',
@@ -98,6 +103,8 @@ class PassiveHttpAssessmentService
             'name' => 'Passive HTTPS posture check',
             'methodology' => "One in-scope HTTPS HEAD request to {$target->url}; redirects disabled; response security headers reviewed; no crawling or attack payloads. HTTP status: {$status}. Candidate observations: ".count($issues).'.',
             'status' => 'Completed',
+            'category' => 'Security Configuration',
+            'evidence' => "HTTPS response status: {$status}. Candidate observations: ".count($issues).'.',
         ]);
 
         return count($issues);

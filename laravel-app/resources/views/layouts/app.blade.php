@@ -8,28 +8,33 @@
   @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <aside class="sidebar">
-    <div class="brand">
+    <a class="brand" href="{{ route('dashboard') }}">
       <span class="brand-mark">CM</span>
-      <div><strong>CoolMaster</strong><small>Security Assessment</small></div>
-    </div>
-    <nav>
-      <a class="{{ request()->routeIs('dashboard') ? 'active' : '' }}" href="{{ route('dashboard') }}">Dashboard</a>
-      <a class="{{ request()->routeIs('targets.*') ? 'active' : '' }}" href="{{ route('targets.index') }}">Targets & scope</a>
-      <a class="{{ request()->routeIs('findings.*') ? 'active' : '' }}" href="{{ route('findings.index') }}">Findings</a>
-      <a class="{{ request()->routeIs('imports.*') ? 'active' : '' }}" href="{{ route('imports.index') }}">Import results</a>
-      <a class="{{ request()->routeIs('report.*') ? 'active' : '' }}" href="{{ route('report.index') }}">Assessment report</a>
-      <a class="{{ request()->routeIs('documentation') ? 'active' : '' }}" href="{{ route('documentation') }}">Documentation</a>
+      <span><strong>CoolMaster</strong><small>Assessment workspace</small></span>
+    </a>
+    <nav aria-label="Assessment workspace">
+      @foreach([
+        ['dashboard', 'dashboard', 'Overview'],
+        ['targets.*', 'targets.index', 'Targets & scope'],
+        ['imports.*', 'imports.index', 'Tool evidence'],
+        ['findings.*', 'findings.index', 'Findings & AI review'],
+        ['report.*', 'report.index', 'Report & summary'],
+        ['documentation', 'documentation', 'Methodology'],
+      ] as [$pattern, $routeName, $label])
+        <a @if(request()->routeIs($pattern)) class="active" aria-current="page" @endif href="{{ route($routeName) }}">{{ $label }}</a>
+      @endforeach
     </nav>
   </aside>
-  <main>
+  <main id="main-content">
     <header class="topbar">
-      <div><p class="eyebrow">Authorized laboratory assessment</p><h1>@yield('heading')</h1></div>
-      <form method="post" action="{{ route('logout') }}">@csrf<button class="authorization" type="submit"><span></span> Authorized testing</button></form>
+      <h1>@yield('heading')</h1>
+      <form method="post" action="{{ route('logout') }}">@csrf<button class="button sign-out" type="submit">Sign out</button></form>
     </header>
     <div class="content">
-      @if(session('success'))<div class="alert success">{{ session('success') }}</div>@endif
-      @if($errors->any())<div class="alert error">{{ $errors->first() }}</div>@endif
+      @if(session('success'))<div class="alert success" role="status">{{ session('success') }}</div>@endif
+      @if($errors->any())<div class="alert error" role="alert">{{ $errors->first() }}</div>@endif
       @yield('content')
     </div>
   </main>

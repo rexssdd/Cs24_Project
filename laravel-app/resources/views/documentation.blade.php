@@ -10,27 +10,26 @@
         <section>
             <h3>Assessment process</h3>
             <ol>
-                <li>Define scope and record written authorization.</li>
-                <li>Register only approved host, URL, ports, and modules.</li>
-                <li>Run the passive HTTPS check on the exact registered URL, or import approved Nmap/ZAP evidence.</li>
-                <li>Use AI for advisory interpretations and remediation drafts.</li>
-                <li>Review evidence and confirm, reject, or defer each finding.</li>
-                <li>Generate a report with limitations and assessor notes.</li>
+                <li>Record the approved CoolMaster URL, ports, modules, exclusions, and written authorization.</li>
+                <li>Import authorized Nmap and ZAP exports. Review host, port, and endpoint evidence.</li>
+                <li>Record evidence and outcomes for at least three assessment categories. Include checks that found no issue.</li>
+                <li>Use Finding analysis for an interpretation, defensive remediation, and a suggested verification step.</li>
+                <li>Confirm, reject, or defer each finding. Record the rationale and validated severity.</li>
+                <li>Generate an executive summary. Review it alongside the confirmed remediation priorities and approve it for export.</li>
+                <li>Export the selected target's report with methodology, evidence, severity, recommendations, and the verification audit.</li>
             </ol>
         </section>
         <section>
             <h3>Live passive check scope</h3>
-            <p>The built-in check sends one HTTPS HEAD request to the registered URL and permitted port. It does not follow redirects, crawl pages, submit forms, send attack payloads, or attempt exploitation. It reviews a small set of response security headers and cookie attributes, storing candidate observations for human verification without retaining cookie names or values. Private and reserved network addresses are blocked. This is a limited passive posture check, not a comprehensive vulnerability scan; use an authorized OWASP ZAP assessment and import its results for deeper lab testing.</p>
+            <p>The passive check sends one HTTPS HEAD request to the registered URL and permitted port. It reviews response security headers and selected cookie attributes. Authorized tool imports can supplement this limited check.</p>
         </section>
         <section>
             <h3>Framework references</h3>
-            <p>OWASP WSTG, OWASP Top 10, and NIST SP 800-115 guide the process. They do not prove a specific CoolMaster
-                vulnerability.</p>
+            <p>OWASP WSTG, OWASP Top 10, and NIST SP 800-115 guide the methodology. Confirmations come from the recorded assessment evidence and assessor decisions.</p>
         </section>
         <section>
             <h3>Data protection</h3>
-            <p>Credentials, cookies, tokens, email addresses, and common phone numbers are redacted before storage or
-                external AI requests.</p>
+            <p>Keep tool exports and technical evidence in authorized storage. Submit only reviewed excerpts using synthetic values for Finding analysis. Executive summaries use counts by verification status, severity, and category.</p>
         </section>
     </article>
 @endsection
