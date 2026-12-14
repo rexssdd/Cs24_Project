@@ -10,7 +10,8 @@ WORKDIR /app
 COPY . .
 RUN composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
 
-FROM php:8.5-cli
+FROM php:8.5-apache
+ENV PORT=10000
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq-dev libonig-dev libxml2-dev libzip-dev libicu-dev \
     && docker-php-ext-install pdo_pgsql mbstring xml zip intl \
@@ -19,8 +20,13 @@ RUN apt-get update \
 WORKDIR /var/www/html
 COPY --from=dependencies /app /var/www/html
 COPY --from=frontend /app/public/build /var/www/html/public/build
+COPY docker/assessment.conf /etc/apache2/sites-available/000-default.conf
 
-RUN php artisan view:cache
+RUN printf '%s\n' 'Listen 0.0.0.0:${PORT}' > /etc/apache2/ports.conf \
+    && a2enmod rewrite \
+    && php artisan view:cache \
+    && chown -R www-data:www-data storage bootstrap/cache \
+    && apache2ctl configtest
 
 EXPOSE 10000
-CMD ["sh", "-c", "php artisan migrate --force && exec php artisan serve --host=0.0.0.0 --port=${PORT:-10000}"]
+CMD ["sh", "-c", "php artisan migrate --force --no-interaction && exec apache2-foreground"]
