@@ -248,15 +248,23 @@ class ZapBaselineAssessmentService
     {
         $url = trim((string) config('services.zap.api_url'));
         $key = trim((string) config('services.zap.api_key'));
+
+        if ($url === '') {
+            throw new RuntimeException('ZAP_API_URL is missing from this Laravel service\'s runtime environment.');
+        }
+        if ($key === '') {
+            throw new RuntimeException('ZAP_API_KEY is missing from this Laravel service\'s runtime environment.');
+        }
+
         $parts = parse_url($url);
-        if ($url === '' || $key === '' || ! is_array($parts)
+        if (! is_array($parts)
             || ! in_array($parts['scheme'] ?? '', ['http', 'https'], true)
             || ! isset($parts['host'])
             || isset($parts['user'])
             || isset($parts['pass'])
             || isset($parts['query'])
             || isset($parts['fragment'])) {
-            throw new RuntimeException('Configure ZAP_API_URL and ZAP_API_KEY in the server environment before running ZAP Baseline.');
+            throw new RuntimeException('ZAP_API_URL must be a valid base URL without credentials, query, or fragment.');
         }
 
         if ($parts['scheme'] !== 'https' && ! $this->isPrivateApiHost($parts['host'])) {

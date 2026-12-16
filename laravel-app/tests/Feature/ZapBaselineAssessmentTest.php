@@ -128,7 +128,7 @@ class ZapBaselineAssessmentTest extends TestCase
 
     public function test_zap_baseline_requires_server_side_configuration(): void
     {
-        config(['services.zap.api_url' => null, 'services.zap.api_key' => null]);
+        config(['services.zap.api_url' => null]);
         Http::preventStrayRequests();
         $target = Target::create([
             'name' => 'Authorized ZAP target',
@@ -143,7 +143,11 @@ class ZapBaselineAssessmentTest extends TestCase
 
         $this->withSession(['assessor_authenticated' => true])
             ->post(route('targets.passive-assessment', $target), ['check' => 'zap'])
-            ->assertSessionHasErrors(['assessment' => 'Configure ZAP_API_URL and ZAP_API_KEY in the server environment before running ZAP Baseline.']);
+            ->assertSessionHasErrors(['assessment' => 'ZAP_API_URL is missing from this Laravel service\'s runtime environment.']);
+
+        config(['services.zap.api_url' => 'http://zap.internal:8090', 'services.zap.api_key' => null]);
+        $this->post(route('targets.passive-assessment', $target), ['check' => 'zap'])
+            ->assertSessionHasErrors(['assessment' => 'ZAP_API_KEY is missing from this Laravel service\'s runtime environment.']);
 
         $this->assertDatabaseEmpty('assessment_sessions');
         Http::assertNothingSent();
