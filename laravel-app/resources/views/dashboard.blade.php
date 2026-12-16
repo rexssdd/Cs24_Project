@@ -22,6 +22,14 @@
         @endif
     </div>
 
+    <section class="scan-banner" aria-labelledby="website-scan-heading">
+        <div>
+            <h2 id="website-scan-heading">Live website scans</h2>
+            <p>Check HTTPS reachability, response headers, and cookie attributes for a registered target.</p>
+        </div>
+        <a class="button primary" href="{{ route('targets.index') }}{{ $target ? '#target-'.$target->id : '' }}">Open website scans</a>
+    </section>
+
     <section class="advisory-overview" aria-labelledby="advisory-heading">
         <header class="advisory-overview-header">
             <div>
@@ -122,7 +130,7 @@
                     <label>Activity name<input name="name" maxlength="200" required value="{{ old('name') }}"></label>
                     <label>Methodology<textarea name="methodology" rows="3" maxlength="5000" required>{{ old('methodology') }}</textarea></label>
                     <label>Outcome and evidence reference<textarea name="evidence" rows="3" maxlength="5000" required aria-describedby="coverage-help">{{ old('evidence') }}</textarea></label>
-                    <small id="coverage-help">Record the observed result and a reference to a sanitized screenshot, tool export, or documented observation. Include checks that found no issue.</small>
+                    <small id="coverage-help">Record the observed result and a reference to a scan result, sanitized screenshot, or documented observation. Include checks that found no issue.</small>
                     <button class="button primary" type="submit">Save assessment activity</button>
                 </form>
             @else
@@ -130,7 +138,7 @@
             @endif
         </section>
         <section class="panel">
-            <div class="panel-head"><h2>Recent assessment activity</h2><a class="button" href="{{ route('imports.index') }}">Import tool output</a></div>
+            <div class="panel-head"><h2>Recent assessment activity</h2></div>
             @forelse($sessions->take(8) as $session)
                 <div class="scope-card">
                     <div><strong>{{ $session->name }}</strong><small>{{ $session->created_at->toDateString() }}</small></div>
@@ -150,7 +158,7 @@
                 <div><span class="badge severity-{{ strtolower($finding->severity) }}">{{ $finding->severity }}</span> <span class="badge status-{{ Str::slug($finding->status) }}">{{ $finding->status }}</span></div>
             </a>
         @empty
-            <div class="empty">Add a finding or import tool output to start evidence review.</div>
+            <div class="empty">Run a website scan or record a finding to start evidence review.</div>
         @endforelse
     </section>
 @endsection

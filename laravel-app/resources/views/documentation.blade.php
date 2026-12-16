@@ -11,7 +11,7 @@
             <h3>Assessment process</h3>
             <ol>
                 <li>Record the approved CoolMaster URL, ports, modules, exclusions, and written authorization.</li>
-                <li>Import authorized Nmap and ZAP exports. Review host, port, and endpoint evidence.</li>
+                <li>Open Website scans &amp; scope and run the scan for the registered public HTTPS target.</li>
                 <li>Record evidence and outcomes for at least three assessment categories. Include checks that found no issue.</li>
                 <li>Use Finding analysis for an interpretation, defensive remediation, and a suggested verification step.</li>
                 <li>Confirm, reject, or defer each finding. Record the rationale and validated severity.</li>
@@ -21,7 +21,7 @@
         </section>
         <section>
             <h3>Live passive check scope</h3>
-            <p>The passive check sends one HTTPS HEAD request to the registered URL and permitted port. It reviews response security headers and selected cookie attributes. Authorized tool imports can supplement this limited check.</p>
+            <p>The scan sends one HTTPS HEAD request to the registered URL and permitted port. It records reachability and HTTP status, then checks the response for security headers and cookie attributes. The scope is limited to that HTTPS endpoint and its response.</p>
         </section>
         <section>
             <h3>Framework references</h3>
@@ -29,7 +29,7 @@
         </section>
         <section>
             <h3>Data protection</h3>
-            <p>Keep tool exports and technical evidence in authorized storage. Submit only reviewed excerpts using synthetic values for Finding analysis. Executive summaries use counts by verification status, severity, and category.</p>
+            <p>Keep technical evidence in authorized storage. Submit only reviewed excerpts using synthetic values for Finding analysis. Executive summaries use counts by verification status, severity, and category.</p>
         </section>
     </article>
 @endsection

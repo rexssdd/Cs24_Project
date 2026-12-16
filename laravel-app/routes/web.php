@@ -3,7 +3,6 @@
 use App\Http\Controllers\AssessmentAdvisoryController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FindingController;
-use App\Http\Controllers\ImportController;
 use App\Http\Controllers\PassiveAssessmentController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TargetController;
@@ -40,8 +39,6 @@ Route::middleware('assessor.password')->group(function () {
         ->middleware('throttle:5,1')
         ->name('targets.passive-assessment');
     Route::resource('findings', FindingController::class)->only(['index', 'store', 'show', 'update']);
-    Route::get('imports', [ImportController::class, 'index'])->name('imports.index');
-    Route::post('imports', [ImportController::class, 'store'])->name('imports.store');
     Route::get('report', [ReportController::class, 'index'])->name('report.index');
     Route::get('report.csv', [ReportController::class, 'csv'])->name('report.csv');
     Route::get('documentation', fn () => view('documentation'))->name('documentation');

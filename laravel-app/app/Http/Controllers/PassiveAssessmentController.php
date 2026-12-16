@@ -11,16 +11,19 @@ class PassiveAssessmentController extends Controller
 {
     public function store(Target $target, PassiveHttpAssessmentService $assessment): RedirectResponse
     {
+        $redirect = redirect()->to(route('targets.index').'#target-'.$target->id)
+            ->with('scan_target_id', $target->id);
+
         try {
             $count = $assessment->assess($target);
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['assessment' => $exception->getMessage()]);
+            return $redirect->withErrors(['assessment' => $exception->getMessage()]);
         }
 
         $message = $count === 0
-            ? 'Passive HTTPS check completed with no missing baseline headers observed. This does not establish that the site is secure.'
-            : "Passive HTTPS check completed. {$count} candidate observation(s) added or updated for human review.";
+            ? 'Website scan completed. The sampled response had no baseline header or cookie observations.'
+            : "Website scan completed with {$count} candidate observations. Review the target’s findings for details.";
 
-        return back()->with('success', $message);
+        return $redirect->with('success', $message);
     }
 }

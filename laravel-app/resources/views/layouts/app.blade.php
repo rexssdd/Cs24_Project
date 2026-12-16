@@ -17,8 +17,7 @@
     <nav aria-label="Assessment workspace">
       @foreach([
         ['dashboard', 'dashboard', 'Overview'],
-        ['targets.*', 'targets.index', 'Targets & scope'],
-        ['imports.*', 'imports.index', 'Tool evidence'],
+        ['targets.*', 'targets.index', 'Website scans & scope'],
         ['findings.*', 'findings.index', 'Findings & AI review'],
         ['report.*', 'report.index', 'Report & summary'],
         ['documentation', 'documentation', 'Methodology'],
@@ -33,8 +32,10 @@
       <form method="post" action="{{ route('logout') }}">@csrf<button class="button sign-out" type="submit">Sign out</button></form>
     </header>
     <div class="content">
-      @if(session('success'))<div class="alert success" role="status">{{ session('success') }}</div>@endif
-      @if($errors->any())<div class="alert error" role="alert">{{ $errors->first() }}</div>@endif
+      @unless(request()->routeIs('targets.index') && session()->has('scan_target_id'))
+        @if(session('success'))<div class="alert success" role="status">{{ session('success') }}</div>@endif
+        @if($errors->any())<div class="alert error" role="alert">{{ $errors->first() }}</div>@endif
+      @endunless
       @yield('content')
     </div>
   </main>

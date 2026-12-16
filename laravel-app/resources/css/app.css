@@ -486,15 +486,112 @@ textarea {
     font-size: 13px
 }
 
-.scope-assessment-form {
-    margin-top: 14px;
-    padding-top: 12px;
-    border-top: 1px solid var(--line)
+.scan-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 18px;
+    padding: 22px;
+    border: 1px solid #b4d9d3;
+    border-radius: 12px;
+    background: #eaf6f3;
 }
 
-.scope-assessment-form small {
-    color: var(--muted);
-    font-weight: 500
+.scan-banner h2,
+.scan-target h3 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.scan-banner p,
+.scan-target-header p {
+    margin: 6px 0 0;
+    color: #475b6b;
+}
+
+.scan-workspace {
+    align-items: start;
+}
+
+.scan-target {
+    display: grid;
+    gap: 14px;
+    margin-bottom: 12px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    scroll-margin-top: 16px;
+}
+
+.scan-target:target {
+    border-color: var(--blue);
+}
+
+.scan-target-header,
+.scan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.scan-target-header {
+    justify-content: space-between;
+}
+
+.scan-target-header p,
+.scan-result,
+.scan-scope,
+.scan-actions p {
+    font-size: 14px;
+}
+
+.scan-result {
+    padding: 12px;
+    border-left: 3px solid #66aaa3;
+    border-radius: 4px;
+    background: #f0f7f7;
+}
+
+.scan-result time {
+    display: block;
+    color: #475b6b;
+    margin-top: 3px;
+}
+
+.scan-result p,
+.scan-actions p {
+    margin: 6px 0 0;
+}
+
+.scan-scope {
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+}
+
+.scan-scope summary {
+    width: fit-content;
+    color: var(--blue);
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.scan-scope dt {
+    margin-top: 8px;
+    font-weight: 700;
+}
+
+.scan-scope dd {
+    margin: 2px 0 0;
+    white-space: pre-line;
+}
+
+.scan-actions button:disabled {
+    cursor: wait;
+    opacity: .7;
 }
 
 .finding-list {
@@ -742,10 +839,6 @@ pre {
 
 .verify-form {
     margin-top: 16px
-}
-
-.import-panel {
-    max-width: 620px
 }
 
 .alert {

@@ -6,7 +6,6 @@ use App\Models\Finding;
 use App\Models\Target;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -154,68 +153,36 @@ class AssessmentWorkflowTest extends TestCase
             ->assertDontSee('Authorized target finding');
     }
 
-    public function test_zap_import_uses_in_scope_instances_and_rejects_mixed_scope_without_partial_writes(): void
+    public function test_historical_zap_findings_keep_their_advisory_excerpt(): void
     {
         config(['services.groq.key' => 'fake-groq-key']);
         Http::preventStrayRequests();
         Http::fake([self::GROQ_ENDPOINT => Http::failedConnection()]);
-        $target = $this->target();
-
-        $alert = ['name' => 'Missing header', 'instances' => [
-            ['uri' => 'https://lab.example/app/booking?token=fixture', 'method' => 'GET', 'evidence' => 'fixture-raw-body'],
-        ]];
-        $upload = fn (array $alerts) => UploadedFile::fake()->createWithContent('zap.json', json_encode(['site' => [
-            ['@name' => 'https://lab.example', 'alerts' => $alerts],
-        ]]));
-
-        $this->from(route('imports.index'))->post(route('imports.store'), [
-            'target_id' => $target->id, 'source' => 'ZAP',
-            'file' => $upload([$alert, ['name' => 'Excluded endpoint', 'uri' => 'https://lab.example/app/private/view']]),
-        ])->assertSessionHasErrors('file');
-        $this->assertDatabaseCount('findings', 0);
-        $this->assertDatabaseCount('assessment_sessions', 0);
-
-        for ($attempt = 0; $attempt < 2; $attempt++) {
-            $this->post(route('imports.store'), [
-                'target_id' => $target->id, 'source' => 'ZAP', 'file' => $upload([$alert]),
-            ])->assertRedirect(route('imports.index'));
-        }
-
-        $finding = $target->findings()->sole();
-        $this->assertSame('Needs Review', $finding->status);
-        $this->assertSame('https://lab.example/app/booking', $finding->affected_url);
-        $this->assertStringContainsString('GET https://lab.example/app/booking', $finding->evidence);
-        $this->assertStringNotContainsString('fixture', $finding->evidence);
+        $finding = $this->target()->findings()->create([
+            'title' => 'Missing header',
+            'status' => 'Needs Review',
+            'severity' => 'Low',
+            'source' => 'ZAP',
+            'category' => 'Security Configuration',
+            'affected_component' => 'lab.example',
+            'affected_url' => 'https://lab.example/app/booking',
+            'evidence' => 'Endpoint: GET https://lab.example/app/booking',
+        ]);
 
         $this->get(route('findings.show', $finding))
             ->assertOk()
             ->assertSeeText('Draft excerpt from ZAP')
-            ->assertSee('OWASP ZAP reported "Missing header" for GET /app/booking.')
-            ->assertDontSee('token=fixture')
-            ->assertDontSee('fixture-raw-body');
+            ->assertSee('OWASP ZAP reported "Missing header" for GET /app/booking.');
 
         Http::assertNothingSent();
     }
 
-    public function test_nmap_import_attributes_services_to_the_approved_host_and_rejects_unapproved_ports(): void
+    public function test_retired_import_url_returns_404_for_page_and_upload_requests(): void
     {
-        $target = $this->target();
-
-        $this->from(route('imports.index'))->post(route('imports.store'), [
-            'target_id' => $target->id, 'source' => 'Nmap',
-            'file' => UploadedFile::fake()->createWithContent('nmap.txt', "Nmap scan report for lab.example\n8080/tcp open http\n"),
-        ])->assertSessionHasErrors('file');
-
-        $this->post(route('imports.store'), [
-            'target_id' => $target->id, 'source' => 'Nmap',
-            'file' => UploadedFile::fake()->createWithContent('nmap.txt', "Nmap scan report for lab.example\n443/tcp open https\n"),
-        ])->assertRedirect(route('imports.index'));
-
-        $this->assertDatabaseHas('findings', [
-            'target_id' => $target->id, 'status' => 'Needs Review', 'source' => 'Nmap',
-            'evidence' => 'lab.example | 443/tcp open https',
-        ]);
-        $this->assertDatabaseCount('findings', 1);
+        $this->withSession(['assessor_authenticated' => true])->get('/imports')->assertNotFound();
+        $this->post('/imports')->assertNotFound();
+        $this->assertDatabaseEmpty('assessment_sessions');
+        $this->assertDatabaseEmpty('findings');
     }
 
     private function target(): Target

@@ -5,12 +5,17 @@ namespace App\Services;
 use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
+use GuzzleHttp\Handler\CurlHandler;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\IpUtils;
 
 class PassiveHttpAssessmentService
 {
+    public const SESSION_NAME = 'Passive HTTPS posture check';
+
     public function __construct(
         private DataSanitizer $sanitizer,
         private AiAdvisoryService $ai,
@@ -23,15 +28,16 @@ class PassiveHttpAssessmentService
         }
 
         $parts = parse_url($target->url);
-        $host = strtolower(rtrim($parts['host'] ?? '', '.'));
+        $urlHost = $parts['host'] ?? '';
+        $host = strtolower(rtrim(trim($urlHost, '[]'), '.'));
         $scheme = strtolower($parts['scheme'] ?? '');
         $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
 
-        if ($scheme !== 'https' || $host === '' || isset($parts['user']) || isset($parts['pass']) || isset($parts['query'])) {
-            throw new RuntimeException('Passive assessment requires an HTTPS URL without embedded credentials or query parameters.');
+        if ($scheme !== 'https' || $host === '' || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+            throw new RuntimeException('The website scan requires an HTTPS URL without credentials, a query, or a fragment.');
         }
 
-        if ($host !== strtolower(rtrim($target->host, '.'))) {
+        if (! $target->matchesHost($urlHost)) {
             throw new RuntimeException('The registered URL host does not match the authorized target host.');
         }
 
@@ -42,13 +48,23 @@ class PassiveHttpAssessmentService
             throw new RuntimeException('This URL is excluded from live assessment.');
         }
 
-        $this->assertPublicHost($host);
+        if (! function_exists('curl_exec')) {
+            throw new RuntimeException('The website scan requires the PHP cURL extension.');
+        }
+
+        $address = $this->resolvePublicAddress($host);
+        $connectionHost = str_contains($address, ':') ? "[{$address}]" : $address;
 
         try {
             $response = Http::withOptions([
                 'allow_redirects' => false,
                 'verify' => true,
+                'curl' => [
+                    CURLOPT_CONNECT_TO => ["::{$connectionHost}:{$port}"],
+                    CURLOPT_PROXY => '',
+                ],
             ])
+                ->setHandler(new CurlHandler)
                 ->connectTimeout(3)
                 ->timeout(8)
                 ->withUserAgent('CoolMaster-Authorized-Passive-Assessment/1.0')
@@ -58,12 +74,28 @@ class PassiveHttpAssessmentService
         }
 
         $headers = array_change_key_case($response->headers(), CASE_LOWER);
+        $cookies = $headers['set-cookie'] ?? [];
         $issues = [
             ...$this->headerIssues($headers),
-            ...$this->cookieIssues($headers['set-cookie'] ?? []),
+            ...$this->cookieIssues($cookies),
         ];
         $status = $response->status();
+        $cookieOutcome = $cookies === []
+            ? 'The response did not set cookies.'
+            : 'Reviewed attributes on cookies set by the response.';
+        $evidence = "HTTPS responded on port {$port} with HTTP {$status}. Candidate observations: ".count($issues).". {$cookieOutcome}";
 
+        DB::transaction(function () use ($target, $issues, $status, $evidence): void {
+            Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
+            $this->recordResults($target, $issues, $status, $evidence);
+        }, attempts: 3);
+
+        return count($issues);
+    }
+
+    /** @param list<array{title: string, severity: string, evidence: string, remediation: string}> $issues */
+    private function recordResults(Target $target, array $issues, int $status, string $scanEvidence): void
+    {
         foreach ($issues as $issue) {
             $evidence = $this->sanitizer->redact("HTTPS HEAD returned HTTP {$status}. ".$issue['evidence']);
             $advisory = $this->ai->draft(
@@ -100,21 +132,23 @@ class PassiveHttpAssessmentService
 
         AssessmentSession::create([
             'target_id' => $target->id,
-            'name' => 'Passive HTTPS posture check',
-            'methodology' => "One in-scope HTTPS HEAD request to {$target->url}; redirects disabled; response security headers reviewed; no crawling or attack payloads. HTTP status: {$status}. Candidate observations: ".count($issues).'.',
+            'name' => self::SESSION_NAME,
+            'methodology' => "One HTTPS HEAD request to {$target->url} with certificate verification enabled. Redirects were disabled. Reviewed response security headers and available cookie attributes.",
             'status' => 'Completed',
             'category' => 'Security Configuration',
-            'evidence' => "HTTPS response status: {$status}. Candidate observations: ".count($issues).'.',
+            'evidence' => $scanEvidence,
         ]);
-
-        return count($issues);
     }
 
-    private function assertPublicHost(string $host): void
+    private function resolvePublicAddress(string $host): string
     {
         if (filter_var($host, FILTER_VALIDATE_IP)) {
             $addresses = [$host];
         } else {
+            if (! filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+                throw new RuntimeException('The registered host must be a valid hostname or public IP address.');
+            }
+
             $records = dns_get_record($host, DNS_A | DNS_AAAA);
             $addresses = [];
 
@@ -133,10 +167,13 @@ class PassiveHttpAssessmentService
         }
 
         foreach (array_unique($addresses) as $address) {
-            if (! filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            if (! filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)
+                || IpUtils::checkIp($address, IpUtils::PRIVATE_SUBNETS)) {
                 throw new RuntimeException('Private, reserved, and local network targets are not reachable by this hosted passive checker.');
             }
         }
+
+        return $addresses[0];
     }
 
     private function headerIssues(array $headers): array
@@ -162,7 +199,8 @@ class PassiveHttpAssessmentService
             ];
         }
 
-        if (empty($headers['strict-transport-security']) || ! preg_match('/max-age\s*=\s*[1-9]\d*/i', implode('; ', $headers['strict-transport-security']))) {
+        $hsts = $headers['strict-transport-security'][0] ?? '';
+        if (! preg_match('/(?:^|;)\s*max-age\s*=\s*("?)0*[1-9]\d*\1\s*(?:;|$)/i', $hsts)) {
             $issues[] = [
                 'title' => 'Missing or ineffective HSTS header',
                 'severity' => 'Low',
@@ -171,12 +209,17 @@ class PassiveHttpAssessmentService
             ];
         }
 
-        $hasFrameProtection = ! empty($headers['x-frame-options']) || preg_match('/frame-ancestors\b/i', $csp);
+        $frameOptions = array_unique(array_map(
+            static fn (string $value): string => strtolower(trim($value)),
+            $headers['x-frame-options'] ?? [],
+        ));
+        $hasFrameProtection = (count($frameOptions) === 1 && in_array($frameOptions[0], ['deny', 'sameorigin'], true))
+            || preg_match('/(?:^|;)\s*frame-ancestors\s+[^;\s]/i', $csp);
         if (! $hasFrameProtection) {
             $issues[] = [
                 'title' => 'Missing clickjacking protection header',
                 'severity' => 'Low',
-                'evidence' => 'Neither X-Frame-Options nor a CSP frame-ancestors directive was observed.',
+                'evidence' => 'The response did not include a recognized X-Frame-Options value or a CSP frame-ancestors directive.',
                 'remediation' => 'Set an appropriate CSP frame-ancestors policy or X-Frame-Options for pages that should not be embedded.',
             ];
         }

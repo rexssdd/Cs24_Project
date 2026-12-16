@@ -3,13 +3,27 @@
 namespace App\Http\Controllers;
 
 use App\Models\Target;
+use App\Services\PassiveHttpAssessmentService;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Request;
+use Illuminate\View\View;
 
 class TargetController extends Controller
 {
-    public function index()
+    public function index(): View
     {
-        return view('targets.index', ['targets' => Target::latest()->get()]);
+        $targets = Target::query()
+            ->with(['sessions' => fn (HasMany $sessions): HasMany => $sessions
+                ->where('name', PassiveHttpAssessmentService::SESSION_NAME)
+                ->where('status', 'Completed')
+                ->latest()
+                ->orderByDesc('id')
+                ->limit(1)])
+            ->latest()
+            ->orderByDesc('id')
+            ->get();
+
+        return view('targets.index', compact('targets'));
     }
 
     public function store(Request $request)

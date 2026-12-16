@@ -1,4 +1,4 @@
-for (const form of document.querySelectorAll('[data-advisory-form]')) {
+for (const form of document.querySelectorAll('[data-advisory-form], [data-busy-label]')) {
     const button = form.querySelector('button[type="submit"]');
     const label = button.textContent;
     const draftButton = form.querySelector('[data-zap-excerpt]');
@@ -25,7 +25,7 @@ for (const form of document.querySelectorAll('[data-advisory-form]')) {
 
     form.addEventListener('submit', () => {
         button.disabled = true;
-        button.textContent = 'Generating advisory…';
+        button.textContent = form.dataset.busyLabel || 'Generating advisory…';
         form.setAttribute('aria-busy', 'true');
     });
 
