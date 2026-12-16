@@ -138,6 +138,26 @@ class ZapBaselineAssessmentTest extends TestCase
         Queue::assertPushed(RunZapBaselineScan::class);
     }
 
+    public function test_getting_the_assessment_action_redirects_without_starting_a_scan(): void
+    {
+        $target = Target::create([
+            'name' => 'Authorized ZAP target',
+            'url' => 'https://8.8.8.8/',
+            'host' => '8.8.8.8',
+            'permitted_ports' => '443',
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Approved HTTPS page',
+            'active' => true,
+        ]);
+
+        $this->withSession(['assessor_authenticated' => true])
+            ->get(route('targets.passive-assessment', $target))
+            ->assertRedirect(route('targets.index').'#target-'.$target->id);
+
+        $this->assertDatabaseEmpty('assessment_sessions');
+    }
+
     public function test_zap_baseline_rejects_private_targets_before_contacting_zap(): void
     {
         Queue::fake();

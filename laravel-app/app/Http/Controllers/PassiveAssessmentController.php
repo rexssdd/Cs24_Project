@@ -13,6 +13,11 @@ use RuntimeException;
 
 class PassiveAssessmentController extends Controller
 {
+    public function redirectToTarget(Target $target): RedirectResponse
+    {
+        return redirect()->to(route('targets.index').'#target-'.$target->id);
+    }
+
     public function store(
         Request $request,
         Target $target,

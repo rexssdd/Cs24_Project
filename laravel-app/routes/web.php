@@ -38,6 +38,7 @@ Route::middleware('assessor.password')->group(function () {
     Route::post('targets/{target}/scope', [TargetController::class, 'updateScope'])
         ->middleware('throttle:5,1')
         ->name('targets.scope');
+    Route::get('targets/{target}/passive-assessment', [PassiveAssessmentController::class, 'redirectToTarget']);
     Route::post('targets/{target}/passive-assessment', [PassiveAssessmentController::class, 'store'])
         ->middleware('throttle:5,1')
         ->name('targets.passive-assessment');
