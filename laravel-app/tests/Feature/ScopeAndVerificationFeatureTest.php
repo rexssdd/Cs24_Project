@@ -53,6 +53,7 @@ class ScopeAndVerificationFeatureTest extends TestCase
         $this->withSession(['assessor_authenticated' => true]);
         $this->get($page)->assertOk()
             ->assertSee('<dialog class="panel registration-modal"', false)
+            ->assertDontSee('data-demo-port')
             ->assertDontSee('data-open-on-load');
 
         $response = $this->from($page)->post(route('targets.store'), [

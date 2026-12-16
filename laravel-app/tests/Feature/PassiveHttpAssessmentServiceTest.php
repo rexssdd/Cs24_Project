@@ -128,12 +128,18 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             && $request->url() === 'https://8.8.8.8:8443/');
     }
 
-    public function test_local_demo_runs_connection_and_passive_checks_separately(): void
+    #[TestWith([3000])]
+    #[TestWith([5000])]
+    #[TestWith([5173])]
+    #[TestWith([8000])]
+    #[TestWith([8080])]
+    public function test_local_demo_presets_support_connection_and_passive_checks(int $port): void
     {
         $this->app->detectEnvironment(fn (): string => 'local');
+        $targetUrl = "http://127.0.0.1:{$port}/";
         Http::preventStrayRequests();
         Http::fake([
-            'http://127.0.0.1:8000/' => Http::sequence()
+            $targetUrl => Http::sequence()
                 ->push('', 204)
                 ->push('', 200, ['Set-Cookie' => 'session=fixture; SameSite=Lax; HttpOnly']),
         ]);
@@ -143,7 +149,8 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             ->withHeader('X-CSRF-TOKEN', $csrfToken)
             ->post(route('targets.store'), [
                 'name' => 'Local demo website',
-                'url' => 'http://127.0.0.1:8000/',
+                'url' => $targetUrl,
+                'permitted_ports' => (string) $port,
                 'authorization_ref' => 'TEST-AUTHORIZATION',
                 'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
                 'module_boundaries' => 'Public page response',
@@ -158,7 +165,8 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $this->assertDatabaseHas('assessment_sessions', ['target_id' => $target->id, 'name' => AssessmentSession::CONNECTION_CHECK_NAME]);
         $this->get(route('targets.index'))->assertOk()
             ->assertSee('HTTP connection results')
-            ->assertSee('8000/TCP')
+            ->assertSee("{$port}/TCP")
+            ->assertSee('data-demo-port="'.$port.'"', false)
             ->assertSee('HTTP 204')
             ->assertSee('Plain HTTP')
             ->assertSee('Connection interpretation')
@@ -174,7 +182,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             ->assertSee('Missing Content-Security-Policy header');
         Http::assertSentCount(2);
         Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
-            && $request->url() === 'http://127.0.0.1:8000/');
+            && $request->url() === $targetUrl);
     }
 
     public function test_passive_scan_automatically_reviews_all_alerts_without_assigning_final_status(): void

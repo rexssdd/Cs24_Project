@@ -2,10 +2,19 @@ const registration = document.getElementById('register-target');
 
 if (registration) {
     const trigger = document.getElementById('open-registration');
+    const registrationForm = registration.querySelector('form');
 
     trigger.addEventListener('click', () => registration.showModal());
     registration.querySelector('[data-close-registration]').addEventListener('click', () => registration.close());
     registration.addEventListener('close', () => trigger.focus());
+
+    for (const preset of registration.querySelectorAll('[data-demo-port]')) {
+        preset.addEventListener('click', () => {
+            const port = preset.dataset.demoPort;
+            registrationForm.elements.url.value = `http://127.0.0.1:${port}/`;
+            registrationForm.elements.permitted_ports.value = port;
+        });
+    }
 
     if (registration.hasAttribute('data-open-on-load')) {
         registration.showModal();

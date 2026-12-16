@@ -536,6 +536,26 @@ textarea {
     padding-inline-start: 20px;
 }
 
+.local-port-presets {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.local-port-presets legend {
+    padding: 0 4px;
+    color: #445668;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.local-port-presets small {
+    display: block;
+    margin-top: 8px;
+}
+
 .scan-target {
     display: grid;
     gap: 14px;

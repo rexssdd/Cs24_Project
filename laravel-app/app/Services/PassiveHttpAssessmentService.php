@@ -40,7 +40,7 @@ class PassiveHttpAssessmentService
         $isLocalDemo = $target->isLocalHttpDemo();
 
         if ((! $isHttps && ! $isLocalDemo) || $host === '' || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
-            throw new RuntimeException('Use an HTTPS URL or the local HTTP demo endpoint, with no credentials, query, or fragment.');
+            throw new RuntimeException('Use an HTTPS URL or a preconfigured local demo port, with no credentials, query, or fragment.');
         }
 
         if (! $target->matchesHost($urlHost)) {

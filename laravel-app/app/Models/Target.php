@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Target extends Model
 {
+    public const LOCAL_DEMO_PORTS = [3000, 5000, 5173, 8000, 8080];
+
     protected $fillable = [
         'name', 'url', 'host', 'permitted_ports', 'authorization_ref',
         'owner_approval_ref', 'module_boundaries', 'scope_exclusions',
@@ -35,7 +37,7 @@ class Target extends Model
         return app()->environment('local')
             && ($parts['scheme'] ?? '') === 'http'
             && ($parts['host'] ?? '') === '127.0.0.1'
-            && ($parts['port'] ?? null) === 8000;
+            && in_array($parts['port'] ?? null, self::LOCAL_DEMO_PORTS, true);
     }
 
     public function matchesHost(string $host): bool

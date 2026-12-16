@@ -42,6 +42,6 @@ The passive scan automatically creates and reviews alerts. When Groq is configur
 
 ## Local HTTP demo
 
-Run your demo website at `http://127.0.0.1:8000/` and start the assessor app separately with `php artisan serve --host=127.0.0.1 --port=8001`. With `APP_ENV=local`, register the demo URL and its authorization details in the assessor app. Leave **Permitted ports** blank to use port 8000. The plaintext demo skips HTTPS-only checks. The loopback address and port are from the perspective of the assessor server, so use the same host and network environment for both apps.
+Run your demo website on loopback port **3000**, **5000**, **5173**, **8000**, or **8080**. Start the assessor app separately with `php artisan serve --host=127.0.0.1 --port=8001`. With `APP_ENV=local`, open **Register a target** and pick the port under **Local demo ports** to fill the URL and permitted port. Enter the authorization details and register the target. Both checks use the selected endpoint. The plaintext demo skips HTTPS-only checks. Use the same host and network environment for both apps.
 
 For a synthetic rehearsal, run `php artisan db:seed` in a local demonstration database. Use only the real authorized target and collected assessment evidence for the final submission.

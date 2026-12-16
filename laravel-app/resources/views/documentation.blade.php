@@ -21,7 +21,7 @@
         </section>
         <section>
             <h3>Live passive check scope</h3>
-            <p>The connection check records reachability and HTTP status. The OWASP passive scan reviews security headers and cookie attributes. Each sends one HEAD request to the registered URL and port. Local development also supports the HTTP demo on 127.0.0.1 port 8000.</p>
+            <p>The connection check records reachability and HTTP status. The OWASP passive scan reviews security headers and cookie attributes. Each sends one HEAD request to the registered URL and port. In local development, choose a loopback port from the registration form’s local demo presets.</p>
         </section>
         <section>
             <h3>Framework references</h3>

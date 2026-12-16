@@ -47,7 +47,7 @@
                         @elseif(! $target->hasRecordedAuthorization())
                             <p>Live scans require an active target with recorded approval.</p>
                         @elseif(parse_url($target->url, PHP_URL_SCHEME) !== 'https' && ! $target->isLocalHttpDemo())
-                            <p>Live scans require HTTPS or the local HTTP demo endpoint.</p>
+                            <p>Live scans require HTTPS or a preconfigured local demo port.</p>
                         @elseif(! $target->permitsUrl($target->url))
                             <p>The registered URL is outside the approved scan scope.</p>
                         @else
@@ -157,6 +157,17 @@
         <form method="post" action="{{ route('targets.store') }}">
             @csrf
             <label>Target name<input name="name" value="{{ old('name') }}" required @unless($registrationErrors->any()) autofocus @endunless></label>
+            @if(app()->environment('local'))
+                <fieldset class="local-port-presets">
+                    <legend>Local demo ports</legend>
+                    <div class="scan-actions">
+                        @foreach(\App\Models\Target::LOCAL_DEMO_PORTS as $port)
+                            <button class="button" type="button" data-demo-port="{{ $port }}" aria-label="Use local port {{ $port }}">{{ $port }}</button>
+                        @endforeach
+                    </div>
+                    <small>Choose the port your demo website is already running on.</small>
+                </fieldset>
+            @endif
             <label>Authorized URL<input name="url" type="url" value="{{ old('url') }}" placeholder="https://example.com/" required></label>
             <label>Permitted ports<input name="permitted_ports" value="{{ old('permitted_ports') }}" placeholder="443" aria-describedby="port-help"></label>
             <small id="port-help">Leave blank to use the URL’s port.</small>
