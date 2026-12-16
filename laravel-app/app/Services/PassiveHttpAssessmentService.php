@@ -103,28 +103,28 @@ class PassiveHttpAssessmentService
             $methodology .= ' Reviewed response security headers and available cookie attributes.';
         }
 
-        DB::transaction(function () use ($target, $issues, $status, $port, $cookieOutcome, $evidence, $methodology, $protocol, $connectionOnly): void {
-            Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
-            $findingIds = $this->recordFindings($target, $issues, $status, $protocol);
+        $session = [
+            'name' => match (true) {
+                $connectionOnly => AssessmentSession::CONNECTION_CHECK_NAME,
+                $isLocalDemo => self::LOCAL_SESSION_NAME,
+                default => self::SESSION_NAME,
+            },
+            'methodology' => $methodology,
+            'status' => 'Completed',
+            'category' => $connectionOnly ? null : 'Security Configuration',
+            'evidence' => $evidence,
+            'scan_result' => [
+                'url' => $target->url,
+                'port' => $port,
+                'http_status' => $status,
+                'cookie_outcome' => $connectionOnly ? null : $cookieOutcome,
+            ],
+        ];
 
-            $target->sessions()->create([
-                'name' => match (true) {
-                    $connectionOnly => AssessmentSession::CONNECTION_CHECK_NAME,
-                    $protocol === 'HTTP' => self::LOCAL_SESSION_NAME,
-                    default => self::SESSION_NAME,
-                },
-                'methodology' => $methodology,
-                'status' => 'Completed',
-                'category' => $connectionOnly ? null : 'Security Configuration',
-                'evidence' => $evidence,
-                'scan_result' => [
-                    'url' => $target->url,
-                    'port' => $port,
-                    'http_status' => $status,
-                    'cookie_outcome' => $connectionOnly ? null : $cookieOutcome,
-                    'finding_ids' => $findingIds,
-                ],
-            ]);
+        DB::transaction(function () use ($target, $issues, $status, $protocol, $session): void {
+            Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
+            $session['scan_result']['finding_ids'] = $this->recordFindings($target, $issues, $status, $protocol);
+            $target->sessions()->create($session);
         }, attempts: 3);
 
         return count($issues);
