@@ -131,7 +131,9 @@ class PassiveHttpAssessmentServiceTest extends TestCase
                 ->push('', 200, ['Set-Cookie' => 'session=fixture; SameSite=Lax; HttpOnly']),
         ]);
 
-        $this->withSession(['assessor_authenticated' => true])
+        $csrfToken = str_repeat('a', 40);
+        $this->withSession(['assessor_authenticated' => true, '_token' => $csrfToken])
+            ->withHeader('X-CSRF-TOKEN', $csrfToken)
             ->post(route('targets.store'), [
                 'name' => 'Local demo website',
                 'url' => 'http://127.0.0.1:8000/',
@@ -180,10 +182,13 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             'permitted_ports' => (string) $port,
             'authorization_ref' => 'TEST-AUTHORIZATION',
             'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Public page response',
             'active' => true,
         ]);
 
-        $this->withSession(['assessor_authenticated' => true])
+        $csrfToken = str_repeat('a', 40);
+        $this->withSession(['assessor_authenticated' => true, '_token' => $csrfToken])
+            ->withHeader('X-CSRF-TOKEN', $csrfToken)
             ->post(route('targets.passive-assessment', $target), ['check' => 'connection'])
             ->assertSessionHasErrors('assessment');
         Http::assertNothingSent();
