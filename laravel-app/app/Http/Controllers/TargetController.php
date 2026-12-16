@@ -14,12 +14,19 @@ class TargetController extends Controller
     public function index(): View
     {
         $targets = Target::query()
-            ->with(['sessions' => fn (HasMany $sessions): HasMany => $sessions
-                ->where('name', PassiveHttpAssessmentService::SESSION_NAME)
-                ->where('status', 'Completed')
-                ->latest()
-                ->orderByDesc('id')
-                ->limit(1)])
+            ->with([
+                'sessions' => fn (HasMany $sessions): HasMany => $sessions
+                    ->whereIn('name', [PassiveHttpAssessmentService::SESSION_NAME, PassiveHttpAssessmentService::LOCAL_SESSION_NAME])
+                    ->where('status', 'Completed')
+                    ->latest()
+                    ->orderByDesc('id')
+                    ->limit(1),
+                'connectionChecks' => fn (HasMany $sessions): HasMany => $sessions
+                    ->where('status', 'Completed')
+                    ->latest()
+                    ->orderByDesc('id')
+                    ->limit(1),
+            ])
             ->latest()
             ->orderByDesc('id')
             ->get();

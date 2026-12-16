@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
 use App\Services\PassiveHttpAssessmentService;
@@ -11,6 +12,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Http\Message\RequestInterface;
 use RuntimeException;
 use Tests\TestCase;
@@ -63,7 +65,9 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         ]);
 
         $this->withSession(['assessor_authenticated' => true]);
-        $this->get(route('targets.index'))->assertOk()->assertSee('Run website scan');
+        $this->get(route('targets.index'))->assertOk()
+            ->assertSee('Run connection check')
+            ->assertSee('Run OWASP passive scan');
 
         $destination = route('targets.index').'#target-'.$target->id;
         $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination);
@@ -115,6 +119,75 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         Http::assertSentCount(4);
         Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
             && $request->url() === 'https://8.8.8.8:8443/');
+    }
+
+    public function test_local_demo_runs_connection_and_passive_checks_separately(): void
+    {
+        $this->app->detectEnvironment(fn (): string => 'local');
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8000/' => Http::sequence()
+                ->push('', 204)
+                ->push('', 200, ['Set-Cookie' => 'session=fixture; SameSite=Lax; HttpOnly']),
+        ]);
+
+        $this->withSession(['assessor_authenticated' => true])
+            ->post(route('targets.store'), [
+                'name' => 'Local demo website',
+                'url' => 'http://127.0.0.1:8000/',
+                'authorization_ref' => 'TEST-AUTHORIZATION',
+                'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+                'module_boundaries' => 'Public page response',
+            ])->assertRedirect(route('targets.index'));
+        $target = Target::query()->sole();
+        $scanUrl = route('targets.passive-assessment', $target);
+        $destination = route('targets.index').'#target-'.$target->id;
+
+        $this->post($scanUrl, ['check' => 'connection'])->assertRedirect($destination)
+            ->assertSessionHas('success', 'Connection check completed.');
+        $this->assertDatabaseEmpty('findings');
+        $this->assertDatabaseHas('assessment_sessions', ['target_id' => $target->id, 'name' => AssessmentSession::CONNECTION_CHECK_NAME]);
+        $this->get(route('targets.index'))->assertOk()
+            ->assertSee('HTTP connection results')
+            ->assertSee('8000/TCP')
+            ->assertSee('HTTP 204')
+            ->assertSee('Plain HTTP')
+            ->assertSee('Run the OWASP passive scan to list alerts here.');
+
+        $this->post($scanUrl, ['check' => 'passive'])->assertRedirect($destination)->assertSessionHas('success');
+        $this->assertDatabaseHas('assessment_sessions', ['target_id' => $target->id, 'name' => PassiveHttpAssessmentService::LOCAL_SESSION_NAME]);
+        $this->assertDatabaseMissing('findings', ['title' => 'Missing or ineffective HSTS header']);
+        $this->assertDatabaseMissing('findings', ['title' => 'Cookie missing Secure attribute']);
+        $this->get(route('targets.index'))->assertOk()
+            ->assertSee('HTTP 204')
+            ->assertSee('Missing Content-Security-Policy header');
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
+            && $request->url() === 'http://127.0.0.1:8000/');
+    }
+
+    #[TestWith(['production', '127.0.0.1', 8000])]
+    #[TestWith(['local', '127.0.0.1', 8001])]
+    #[TestWith(['local', '127.0.0.2', 8000])]
+    public function test_plain_http_targets_outside_the_local_demo_scope_are_rejected(string $environment, string $host, int $port): void
+    {
+        $this->app->detectEnvironment(fn (): string => $environment);
+        Http::preventStrayRequests();
+        $target = Target::create([
+            'name' => 'Out-of-scope target',
+            'url' => "http://{$host}:{$port}/",
+            'host' => $host,
+            'permitted_ports' => (string) $port,
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'active' => true,
+        ]);
+
+        $this->withSession(['assessor_authenticated' => true])
+            ->post(route('targets.passive-assessment', $target), ['check' => 'connection'])
+            ->assertSessionHasErrors('assessment');
+        Http::assertNothingSent();
+        $this->assertDatabaseEmpty('assessment_sessions');
     }
 
     public function test_unreachable_website_displays_an_error_without_recording_a_completed_scan(): void

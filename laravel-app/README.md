@@ -34,6 +34,10 @@ Set `DATABASE_URL` to the Supabase PostgreSQL connection URI, `APP_KEY` to a Lar
 
 To enable live advisory analysis on Render, set `GROQ_API_KEY` in the service's environment settings and redeploy.
 
-After upgrading, run `php artisan migrate` to enable per-scan results. Open **Website scans & scope**, register the authorized public HTTPS URL, then select **Run website scan**. The app sends one certificate-verified HEAD request to the registered URL and port. It displays the response status in **HTTPS connection results** and observations from the sampled response in **OWASP-aligned passive alerts**. Open an alert to confirm or reject it and record the reason. **View findings** includes earlier observations. Redirects, private addresses, and excluded paths are blocked.
+After upgrading, run `php artisan migrate` to enable per-scan results. In **Website scans & scope**, register the authorized public HTTPS URL. **Run connection check** records the port and response status. **Run OWASP passive scan** checks response headers and cookie attributes. Each button sends one HEAD request. Open an alert to confirm or reject it and record the reason.
+
+## Local HTTP demo
+
+Run your demo website at `http://127.0.0.1:8000/` and start the assessor app separately with `php artisan serve --host=127.0.0.1 --port=8001`. With `APP_ENV=local`, register the demo URL and its authorization details in the assessor app. Leave **Permitted ports** blank to use port 8000. The plaintext demo skips HTTPS-only checks. The loopback address and port are from the perspective of the assessor server, so use the same host and network environment for both apps.
 
 For a synthetic rehearsal, run `php artisan db:seed` in a local demonstration database. Use only the real authorized target and collected assessment evidence for the final submission.

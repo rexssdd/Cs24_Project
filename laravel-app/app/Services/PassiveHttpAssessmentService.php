@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
 use GuzzleHttp\Handler\CurlHandler;
@@ -15,6 +16,8 @@ class PassiveHttpAssessmentService
 {
     public const SESSION_NAME = 'Passive HTTPS posture check';
 
+    public const LOCAL_SESSION_NAME = 'Passive HTTP demo check';
+
     public const FINDING_SOURCE = 'Passive HTTP';
 
     public function __construct(
@@ -22,7 +25,7 @@ class PassiveHttpAssessmentService
         private AiAdvisoryService $ai,
     ) {}
 
-    public function assess(Target $target): int
+    public function assess(Target $target, bool $connectionOnly = false): int
     {
         if (! $target->hasRecordedAuthorization()) {
             throw new RuntimeException('An active target with recorded authorization and owner or instructor approval is required.');
@@ -33,9 +36,11 @@ class PassiveHttpAssessmentService
         $host = strtolower(rtrim(trim($urlHost, '[]'), '.'));
         $scheme = strtolower($parts['scheme'] ?? '');
         $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
+        $isHttps = $scheme === 'https';
+        $isLocalDemo = $target->isLocalHttpDemo();
 
-        if ($scheme !== 'https' || $host === '' || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
-            throw new RuntimeException('The website scan requires an HTTPS URL without credentials, a query, or a fragment.');
+        if ((! $isHttps && ! $isLocalDemo) || $host === '' || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+            throw new RuntimeException('Use an HTTPS URL or the local HTTP demo endpoint, with no credentials, query, or fragment.');
         }
 
         if (! $target->matchesHost($urlHost)) {
@@ -53,8 +58,9 @@ class PassiveHttpAssessmentService
             throw new RuntimeException('The website scan requires the PHP cURL extension.');
         }
 
-        $address = $this->resolvePublicAddress($host);
+        $address = $isLocalDemo ? '127.0.0.1' : $this->resolvePublicAddress($host);
         $connectionHost = str_contains($address, ':') ? "[{$address}]" : $address;
+        $protocol = strtoupper($scheme);
 
         try {
             $response = Http::withOptions([
@@ -71,36 +77,51 @@ class PassiveHttpAssessmentService
                 ->withUserAgent('CoolMaster-Authorized-Passive-Assessment/1.0')
                 ->head($target->url);
         } catch (ConnectionException $exception) {
-            throw new RuntimeException('Could not complete the HTTPS request to the registered target.', previous: $exception);
+            throw new RuntimeException("Could not complete the {$protocol} request to the registered target.", previous: $exception);
         }
 
         $headers = array_change_key_case($response->headers(), CASE_LOWER);
         $cookies = $headers['set-cookie'] ?? [];
-        $issues = [
-            ...$this->headerIssues($headers),
-            ...$this->cookieIssues($cookies),
+        $issues = $connectionOnly ? [] : [
+            ...$this->headerIssues($headers, $isHttps),
+            ...$this->cookieIssues($cookies, $isHttps),
         ];
         $status = $response->status();
         $cookieOutcome = $cookies === []
             ? 'The response did not set cookies.'
             : 'Reviewed attributes on cookies set by the response.';
-        $evidence = "HTTPS responded on port {$port} with HTTP {$status}. Candidate observations: ".count($issues).". {$cookieOutcome}";
+        $evidence = "{$protocol} responded on port {$port} with HTTP {$status}.";
+        if (! $connectionOnly) {
+            $evidence .= ' Candidate observations: '.count($issues).". {$cookieOutcome}";
+        }
 
-        DB::transaction(function () use ($target, $issues, $status, $port, $cookieOutcome, $evidence): void {
+        $methodology = "One {$protocol} HEAD request to {$target->url}. Redirects were disabled.";
+        if ($isHttps) {
+            $methodology .= ' TLS certificate verification was enabled.';
+        }
+        if (! $connectionOnly) {
+            $methodology .= ' Reviewed response security headers and available cookie attributes.';
+        }
+
+        DB::transaction(function () use ($target, $issues, $status, $port, $cookieOutcome, $evidence, $methodology, $protocol, $connectionOnly): void {
             Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
-            $findingIds = $this->recordFindings($target, $issues, $status);
+            $findingIds = $this->recordFindings($target, $issues, $status, $protocol);
 
             $target->sessions()->create([
-                'name' => self::SESSION_NAME,
-                'methodology' => "One HTTPS HEAD request to {$target->url} with certificate verification enabled. Redirects were disabled. Reviewed response security headers and available cookie attributes.",
+                'name' => match (true) {
+                    $connectionOnly => AssessmentSession::CONNECTION_CHECK_NAME,
+                    $protocol === 'HTTP' => self::LOCAL_SESSION_NAME,
+                    default => self::SESSION_NAME,
+                },
+                'methodology' => $methodology,
                 'status' => 'Completed',
-                'category' => 'Security Configuration',
+                'category' => $connectionOnly ? null : 'Security Configuration',
                 'evidence' => $evidence,
                 'scan_result' => [
                     'url' => $target->url,
                     'port' => $port,
                     'http_status' => $status,
-                    'cookie_outcome' => $cookieOutcome,
+                    'cookie_outcome' => $connectionOnly ? null : $cookieOutcome,
                     'finding_ids' => $findingIds,
                 ],
             ]);
@@ -113,12 +134,12 @@ class PassiveHttpAssessmentService
      * @param  list<array{title: string, severity: string, evidence: string, remediation: string}>  $issues
      * @return list<int>
      */
-    private function recordFindings(Target $target, array $issues, int $status): array
+    private function recordFindings(Target $target, array $issues, int $status, string $protocol): array
     {
         $findingIds = [];
 
         foreach ($issues as $issue) {
-            $evidence = $this->sanitizer->redact("HTTPS HEAD returned HTTP {$status}. ".$issue['evidence']);
+            $evidence = $this->sanitizer->redact("{$protocol} HEAD returned HTTP {$status}. ".$issue['evidence']);
             $finding = Finding::firstOrNew([
                 'target_id' => $target->id,
                 'title' => $issue['title'],
@@ -148,7 +169,7 @@ class PassiveHttpAssessmentService
                 'severity' => $issue['severity'],
                 'evidence' => $evidence,
                 'ai_interpretation' => $advisory['interpretation'],
-                'reproduction_notes' => 'One HTTPS HEAD request to the registered URL. Redirects were not followed; no crawling or attack payloads were used.',
+                'reproduction_notes' => "One {$protocol} HEAD request to the registered URL. Redirects were disabled.",
                 'remediation' => $advisory['remediation'] ?: $issue['remediation'],
             ]);
             $finding->save();
@@ -194,7 +215,7 @@ class PassiveHttpAssessmentService
         return $addresses[0];
     }
 
-    private function headerIssues(array $headers): array
+    private function headerIssues(array $headers, bool $isHttps): array
     {
         $issues = [];
         $csp = implode('; ', $headers['content-security-policy'] ?? []);
@@ -218,7 +239,7 @@ class PassiveHttpAssessmentService
         }
 
         $hsts = $headers['strict-transport-security'][0] ?? '';
-        if (! preg_match('/(?:^|;)\s*max-age\s*=\s*("?)0*[1-9]\d*\1\s*(?:;|$)/i', $hsts)) {
+        if ($isHttps && ! preg_match('/(?:^|;)\s*max-age\s*=\s*("?)0*[1-9]\d*\1\s*(?:;|$)/i', $hsts)) {
             $issues[] = [
                 'title' => 'Missing or ineffective HSTS header',
                 'severity' => 'Low',
@@ -254,7 +275,7 @@ class PassiveHttpAssessmentService
         return $issues;
     }
 
-    private function cookieIssues(array $cookies): array
+    private function cookieIssues(array $cookies, bool $isHttps): array
     {
         $issues = [];
 
@@ -272,7 +293,7 @@ class PassiveHttpAssessmentService
                 $parts,
             );
 
-            if (! in_array('secure', $attributes, true)) {
+            if ($isHttps && ! in_array('secure', $attributes, true)) {
                 $issues['Missing Secure cookie attribute'] = [
                     'title' => 'Cookie missing Secure attribute',
                     'severity' => 'Low',

@@ -5,7 +5,7 @@
     <section class="scan-banner" aria-labelledby="scan-heading">
         <div>
             <h2 id="scan-heading">Scan a registered website</h2>
-            <p>One HTTPS request checks the registered port, response security headers, and any cookies set by that response.</p>
+            <p>Check the registered port or review the website’s response security headers and cookie attributes.</p>
         </div>
         <a class="button" href="#register-target">Register a target</a>
     </section>
@@ -14,7 +14,12 @@
         <section class="panel" aria-labelledby="registered-targets">
             <h2 id="registered-targets">Registered targets</h2>
             @forelse($targets as $target)
-                @php($lastScan = $target->sessions->first())
+                @php
+                    $lastScan = $target->sessions->first();
+                    $lastConnection = $target->connectionChecks->first() ?? $lastScan;
+                    $result = $lastScan?->scan_result;
+                    $connection = $lastConnection?->scan_result;
+                @endphp
                 <article class="scan-target" id="target-{{ $target->id }}">
                     <header class="scan-target-header">
                         <div>
@@ -23,7 +28,7 @@
                         </div>
                         @if($target->is_demo)
                             <span class="badge">Demo</span>
-                        @elseif($lastScan)
+                        @elseif($lastConnection)
                             <span class="badge status-confirmed">Scan recorded</span>
                         @endif
                     </header>
@@ -41,38 +46,46 @@
                             <p>Synthetic demonstration target</p>
                         @elseif(! $target->hasRecordedAuthorization())
                             <p>Live scans require an active target with recorded approval.</p>
-                        @elseif(parse_url($target->url, PHP_URL_SCHEME) !== 'https')
-                            <p>Live scans require a registered HTTPS URL.</p>
+                        @elseif(parse_url($target->url, PHP_URL_SCHEME) !== 'https' && ! $target->isLocalHttpDemo())
+                            <p>Live scans require HTTPS or the local HTTP demo endpoint.</p>
                         @elseif(! $target->permitsUrl($target->url))
                             <p>The registered URL is outside the approved scan scope.</p>
                         @else
-                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Scanning website…">
+                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Checking connection…">
                                 @csrf
-                                <button class="button primary" type="submit">Run website scan</button>
+                                <input type="hidden" name="check" value="connection">
+                                <button class="button" type="submit">Run connection check</button>
+                            </form>
+                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Checking headers and cookies…">
+                                @csrf
+                                <input type="hidden" name="check" value="passive">
+                                <button class="button primary" type="submit">Run OWASP passive scan</button>
                             </form>
                         @endif
                         <a class="button" href="{{ route('findings.index', ['target_id' => $target->id]) }}">View findings</a>
                     </div>
 
-                    @if($lastScan)
-                        @php($result = $lastScan->scan_result)
+                    @if($lastConnection)
                         <section class="scan-results" aria-label="Latest results for {{ $target->name }}">
-                            <p>Latest completed scan <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time></p>
+                            <p>Connection observed <time datetime="{{ $lastConnection->created_at->toAtomString() }}">{{ $lastConnection->created_at->format('M j, Y · H:i T') }}</time></p>
                             <div class="table-wrap">
                                 <table>
-                                    <caption>HTTPS connection results</caption>
+                                    <caption>{{ $connection && parse_url($connection['url'], PHP_URL_SCHEME) === 'http' ? 'HTTP' : 'HTTPS' }} connection results</caption>
                                     <tbody>
-                                        @if($result)
-                                            <tr><th scope="row">Endpoint</th><td>{{ $result['url'] }}</td></tr>
-                                            <tr><th scope="row">Port</th><td>{{ $result['port'] }}/TCP</td></tr>
-                                            <tr><th scope="row">Response</th><td>HTTP {{ $result['http_status'] }}</td></tr>
-                                            <tr><th scope="row">TLS certificate</th><td>Verified</td></tr>
+                                        @if($connection)
+                                            <tr><th scope="row">Endpoint</th><td>{{ $connection['url'] }}</td></tr>
+                                            <tr><th scope="row">Port</th><td>{{ $connection['port'] }}/TCP</td></tr>
+                                            <tr><th scope="row">Response</th><td>HTTP {{ $connection['http_status'] }}</td></tr>
+                                            <tr><th scope="row">TLS certificate</th><td>{{ parse_url($connection['url'], PHP_URL_SCHEME) === 'https' ? 'Verified' : 'Plain HTTP' }}</td></tr>
                                         @else
-                                            <tr><th scope="row">Recorded result</th><td>{{ $lastScan->evidence }}</td></tr>
+                                            <tr><th scope="row">Recorded result</th><td>{{ $lastConnection->evidence }}</td></tr>
                                         @endif
                                     </tbody>
                                 </table>
                             </div>
+                            @if($lastScan)
+                                <p>Latest completed scan <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time></p>
+                            @endif
                             @if($result)
                                 <p>{{ $result['cookie_outcome'] }}</p>
                             @endif
@@ -90,7 +103,7 @@
                                                 <td><span class="badge status-{{ Str::slug($finding->status) }}">{{ $finding->status }}</span></td>
                                             </tr>
                                         @empty
-                                            <tr><td colspan="3">{{ $result ? 'No passive alerts were found in this response.' : 'Run another scan to list its individual alerts here.' }}</td></tr>
+                                            <tr><td colspan="3">{{ $result ? 'No passive alerts were found in this response.' : 'Run the OWASP passive scan to list alerts here.' }}</td></tr>
                                         @endforelse
                                     </tbody>
                                 </table>
@@ -113,7 +126,7 @@
                     </details>
                 </article>
             @empty
-                <div class="empty">Register an authorized public HTTPS target to run your first scan.</div>
+                <div class="empty">Register an authorized target to run your first check.</div>
             @endforelse
         </section>
 

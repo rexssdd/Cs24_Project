@@ -11,7 +11,7 @@
             <h3>Assessment process</h3>
             <ol>
                 <li>Record the approved CoolMaster URL, ports, modules, exclusions, and written authorization.</li>
-                <li>Open Website scans &amp; scope and run the scan for the registered public HTTPS target.</li>
+                <li>Open Website scans &amp; scope and run the connection check and OWASP passive scan for the registered target.</li>
                 <li>Record evidence and outcomes for at least three assessment categories. Include checks that found no issue.</li>
                 <li>Use Finding analysis for an interpretation, defensive remediation, and a suggested verification step.</li>
                 <li>Confirm, reject, or defer each finding. Record the rationale and validated severity.</li>
@@ -21,7 +21,7 @@
         </section>
         <section>
             <h3>Live passive check scope</h3>
-            <p>The scan sends one HTTPS HEAD request to the registered URL and permitted port. It records reachability and HTTP status, then checks the response for security headers and cookie attributes. The scope is limited to that HTTPS endpoint and its response.</p>
+            <p>The connection check records reachability and HTTP status. The OWASP passive scan reviews security headers and cookie attributes. Each sends one HEAD request to the registered URL and port. Local development also supports the HTTP demo on 127.0.0.1 port 8000.</p>
         </section>
         <section>
             <h3>Framework references</h3>

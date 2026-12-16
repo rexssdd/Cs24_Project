@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Target extends Model
 {
@@ -25,6 +26,16 @@ class Target extends Model
     public function permitsPort(int $port): bool
     {
         return in_array((string) $port, preg_split('/\s*,\s*/', trim((string) $this->permitted_ports)), true);
+    }
+
+    public function isLocalHttpDemo(): bool
+    {
+        $parts = parse_url($this->url);
+
+        return app()->environment('local')
+            && ($parts['scheme'] ?? '') === 'http'
+            && ($parts['host'] ?? '') === '127.0.0.1'
+            && ($parts['port'] ?? null) === 8000;
     }
 
     public function matchesHost(string $host): bool
@@ -86,5 +97,10 @@ class Target extends Model
     public function sessions()
     {
         return $this->hasMany(AssessmentSession::class);
+    }
+
+    public function connectionChecks(): HasMany
+    {
+        return $this->sessions()->where('name', AssessmentSession::CONNECTION_CHECK_NAME);
     }
 }

@@ -35,8 +35,8 @@ The target has many assessment sessions and findings. A finding has many verific
 ## Assessment workflow
 
 1. **Define scope.** Record the approved target, authorized ports and paths, approval references, and exclusions.
-2. **Run the website scan.** Open **Website scans & scope** and select **Run website scan** for the approved public HTTPS URL. The check records reachability on the registered port and the HTTP response status.
-3. **Review scan results.** Review the latest run and open **View findings** for security header and cookie observations from the sampled response.
+2. **Check the connection.** Open **Website scans & scope** and select **Run connection check** for the registered URL. The check records reachability on the approved port and the HTTP response status.
+3. **Run the passive scan.** Select **Run OWASP passive scan** to check the sampled response headers and cookie attributes. Open an alert to review its evidence and record a verification decision. The [local HTTP demo instructions](laravel-app/README.md#local-http-demo) cover a website on loopback port 8000.
 4. **Security assessment.** Record evidence and outcomes for at least three categories in the dashboard. Include reviewed checks that found no issue.
 5. **AI analysis.** Open a finding and submit an approved evidence excerpt for interpretation, defensive remediation, and a safe verification recommendation. The report workspace can also generate an executive summary and priority rationale from aggregate review data.
 6. **Findings verification.** Review the evidence, choose a status, record the rationale, and save the assessor's severity decision.
