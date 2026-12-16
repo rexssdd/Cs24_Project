@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
 use App\Services\PassiveHttpAssessmentService;
@@ -19,8 +20,12 @@ class TargetController extends Controller
             ->withCount('findings')
             ->with([
                 'sessions' => fn (HasMany $sessions): HasMany => $sessions
-                    ->whereIn('name', [PassiveHttpAssessmentService::SESSION_NAME, PassiveHttpAssessmentService::LOCAL_SESSION_NAME])
-                    ->where('status', 'Completed')
+                    ->whereIn('name', [
+                        PassiveHttpAssessmentService::SESSION_NAME,
+                        PassiveHttpAssessmentService::LOCAL_SESSION_NAME,
+                        AssessmentSession::ZAP_BASELINE_NAME,
+                    ])
+                    ->whereIn('status', ['Completed', 'In Progress', 'Failed'])
                     ->when($scanRunId, fn (Builder $query): Builder => $query
                         ->orderByRaw('CASE WHEN assessment_sessions.id = ? THEN 0 ELSE 1 END', [$scanRunId]))
                     ->latest()

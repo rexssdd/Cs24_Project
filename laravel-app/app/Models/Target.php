@@ -14,6 +14,11 @@ class Target extends Model
         return $this->sessions()->where('name', AssessmentSession::PORT_CHECK_NAME);
     }
 
+    public function zapScans(): HasMany
+    {
+        return $this->sessions()->where('name', AssessmentSession::ZAP_BASELINE_NAME);
+    }
+
     protected $fillable = [
         'name', 'url', 'host', 'permitted_ports', 'authorization_ref',
         'owner_approval_ref', 'module_boundaries', 'scope_exclusions',

@@ -41,6 +41,9 @@ Route::middleware('assessor.password')->group(function () {
     Route::post('targets/{target}/passive-assessment', [PassiveAssessmentController::class, 'store'])
         ->middleware('throttle:5,1')
         ->name('targets.passive-assessment');
+    Route::get('targets/{target}/zap-baseline/{run}', [PassiveAssessmentController::class, 'zapStatus'])
+        ->middleware('throttle:30,1')
+        ->name('targets.zap-status');
     Route::resource('findings', FindingController::class)->only(['index', 'show', 'update']);
     Route::get('report', [ReportController::class, 'index'])->name('report.index');
     Route::get('report.csv', [ReportController::class, 'csv'])->name('report.csv');

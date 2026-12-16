@@ -19,6 +19,11 @@ return [
         'model' => env('GROQ_MODEL', 'openai/gpt-oss-120b'),
     ],
 
+    'zap' => [
+        'api_url' => env('ZAP_API_URL'),
+        'api_key' => env('ZAP_API_KEY'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

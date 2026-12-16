@@ -26,6 +26,7 @@
                     $savedAlertCount = count($lastScan?->alertIds() ?? []);
                     $scopeInputIsCurrent = (string) session('scan_target_id') === (string) $target->id;
                     $scopeErrors = $errors->getBag('scopeUpdate');
+                    $isZapScan = $lastScan?->name === \App\Models\AssessmentSession::ZAP_BASELINE_NAME;
                 @endphp
                 <article class="scan-target" id="target-{{ $target->id }}">
                     <header class="scan-target-header">
@@ -63,9 +64,9 @@
                                 <input type="hidden" name="check" value="connection">
                                 <button class="button" type="submit">Run connection check</button>
                             </form>
-                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Reviewing the registered page…">
+                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Starting ZAP Baseline crawl…">
                                 @csrf
-                                <input type="hidden" name="check" value="passive">
+                                <input type="hidden" name="check" value="zap">
                                 <button class="button primary" type="submit">Run OWASP</button>
                             </form>
                             <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Checking explicitly permitted TCP ports…">
@@ -113,10 +114,29 @@
                                 </div>
                             @endif
                             @if($lastScan)
-                                <p>{{ $lastScan->id === $scanRunId ? 'Scan just completed' : 'Latest completed scan' }} <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time></p>
+                                <p>
+                                    @if($lastScan->status === 'In Progress')
+                                        ZAP Baseline scan in progress
+                                    @elseif($lastScan->status === 'Failed')
+                                        Latest ZAP Baseline scan failed
+                                    @else
+                                        {{ $lastScan->id === $scanRunId ? 'Scan just completed' : 'Latest completed scan' }}
+                                    @endif
+                                    <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time>
+                                </p>
+                                @if($isZapScan && $lastScan->status === 'In Progress')
+                                    <p data-zap-poll-url="{{ route('targets.zap-status', [$target, $lastScan]) }}" aria-live="polite">
+                                        ZAP Baseline is {{ $result['progress'] ?? 0 }}% complete ({{ $result['stage'] ?? 'starting' }}).
+                                    </p>
+                                @endif
                             @endif
                             @if($result)
-                                @if(isset($result['method']))
+                                @if($isZapScan && $lastScan->status === 'Completed')
+                                    <p>ZAP Baseline collected {{ $result['alert_count'] ?? 0 }} in-scope passive alert(s). Active scan rules were not run.</p>
+                                    @if($result['alert_limit_reached'] ?? false)
+                                        <p class="alert error" role="status">The imported results reached the 1,000-alert limit and may be incomplete.</p>
+                                    @endif
+                                @elseif(isset($result['method']))
                                     <div class="table-wrap">
                                         <table>
                                             <caption>{{ parse_url($result['url'], PHP_URL_SCHEME) === 'http' ? 'HTTP' : 'HTTPS' }} passive scan results</caption>
@@ -131,14 +151,19 @@
                                         </table>
                                     </div>
                                 @endif
-                                <p>{{ $result['cookie_outcome'] }}</p>
+                                @if(isset($result['cookie_outcome']))
+                                    <p>{{ $result['cookie_outcome'] }}</p>
+                                @endif
                                 @if(isset($result['html_outcome']))
                                     <p>{{ $result['html_outcome'] }}</p>
+                                @endif
+                                @if($isZapScan && $lastScan->status === 'Failed')
+                                    <p class="alert error" role="alert">{{ $result['error'] ?? $lastScan->evidence }}</p>
                                 @endif
                             @endif
                             <div class="table-wrap">
                                 <table>
-                                    <caption>OWASP-aligned passive alerts · {{ count($visibleAlerts) }} saved for this run</caption>
+                                    <caption>{{ $isZapScan ? 'OWASP ZAP Baseline passive alerts' : 'OWASP-aligned passive alerts' }} · {{ count($visibleAlerts) }} saved for this run</caption>
                                     <thead>
                                         <tr><th scope="col">Alert</th><th scope="col">Severity</th><th scope="col">Review source</th><th scope="col">Verification</th></tr>
                                     </thead>
@@ -154,6 +179,12 @@
                                             <tr><td colspan="4">
                                                 @if($savedAlertCount > 0)
                                                     This scan links to {{ $savedAlertCount }} alerts that are unavailable. Check the target’s saved alerts above.
+                                                @elseif($lastScan?->status === 'In Progress')
+                                                    ZAP Baseline is still crawling the approved scope. Alerts will appear when passive processing finishes.
+                                                @elseif($lastScan?->status === 'Failed')
+                                                    The ZAP Baseline scan failed; review the error above and retry after correcting the scanner configuration.
+                                                @elseif($isZapScan && $lastScan?->status === 'Completed')
+                                                    ZAP Baseline reported no in-scope passive alerts.
                                                 @elseif($result)
                                                     No passive alerts were found in this response.
                                                 @else
@@ -167,7 +198,7 @@
                             @if(count($visibleAlerts) > 0 && $savedAlertCount > count($visibleAlerts))
                                 <p>Some saved alert links from this run are unavailable.</p>
                             @endif
-                            @if($lastScan)
+                            @if($lastScan && ! $isZapScan)
                                 <p>Each passive scan samples one response from the registered URL.</p>
                             @endif
                         </section>

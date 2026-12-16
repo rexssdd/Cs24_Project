@@ -21,7 +21,7 @@
         </section>
         <section>
             <h3>Live passive check scope</h3>
-            <p>The connection check sends HEAD to record reachability and status. The OWASP passive scan sends GET to review one response’s security headers, cookie attributes, and up to 64 KiB of HTML; it does not perform active ZAP probes. The Nmap-style port check makes one TCP connection attempt to each explicitly permitted port (up to 16), without port ranges, service fingerprinting, or exploit probes. Potentially sensitive open ports are unverified observations. Use Scope details to update an existing target’s approved port list and provide current authorization and owner-approval references. In local development, choose a loopback port from the registration form’s local demo presets.</p>
+            <p>The connection check sends HEAD to record reachability and status. Run OWASP sets the dedicated ZAP instance’s Spider maximum duration to two minutes, starts a scoped traditional spider (up to 80 child URLs per node), and imports up to 1,000 passive alert instances; it does not run active scan rules. The ZAP API must be privately reachable from Laravel with an API key configured server-side. The Nmap-style port check makes one TCP connection attempt to each explicitly permitted port (up to 16), without port ranges, service fingerprinting, or exploit probes. Potentially sensitive open ports are unverified observations. Use Scope details to update an existing target’s approved port list and provide current authorization and owner-approval references. In local development, choose a loopback port from the registration form’s local demo presets.</p>
         </section>
         <section>
             <h3>Framework references</h3>

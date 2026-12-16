@@ -58,3 +58,31 @@ for (const form of document.querySelectorAll('[data-advisory-form], [data-busy-l
         form.removeAttribute('aria-busy');
     });
 }
+
+for (const statusElement of document.querySelectorAll('[data-zap-poll-url]')) {
+    const poll = async () => {
+        try {
+            const response = await fetch(statusElement.dataset.zapPollUrl, {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+                cache: 'no-store',
+            });
+            if (!response.ok) {
+                throw new Error('ZAP status request failed.');
+            }
+
+            const scan = await response.json();
+            if (scan.status === 'Completed' || scan.status === 'Failed') {
+                window.location.reload();
+                return;
+            }
+
+            statusElement.textContent = `ZAP Baseline is ${scan.progress}% complete (${scan.stage}).`;
+            window.setTimeout(poll, 3000);
+        } catch {
+            statusElement.textContent = 'Could not refresh ZAP Baseline status. Reload this page to retry.';
+        }
+    };
+
+    window.setTimeout(poll, 3000);
+}

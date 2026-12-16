@@ -10,6 +10,8 @@ class AssessmentSession extends Model
 
     public const PORT_CHECK_NAME = 'Approved TCP port check';
 
+    public const ZAP_BASELINE_NAME = 'OWASP ZAP Baseline passive crawl';
+
     protected $fillable = ['target_id', 'name', 'methodology', 'status', 'category', 'evidence', 'scan_result'];
 
     protected function casts(): array
