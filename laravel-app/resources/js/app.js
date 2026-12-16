@@ -77,7 +77,9 @@ for (const statusElement of document.querySelectorAll('[data-zap-poll-url]')) {
                 return;
             }
 
-            statusElement.textContent = `ZAP Baseline is ${scan.progress}% complete (${scan.stage}).`;
+            statusElement.textContent = scan.stage === 'queued'
+                ? 'ZAP Baseline is queued for the scanner worker.'
+                : 'ZAP Baseline is scanning the registered target; this can take several minutes.';
             window.setTimeout(poll, 3000);
         } catch {
             statusElement.textContent = 'Could not refresh ZAP Baseline status. Reload this page to retry.';

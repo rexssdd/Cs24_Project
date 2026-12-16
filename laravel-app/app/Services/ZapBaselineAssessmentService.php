@@ -2,27 +2,26 @@
 
 namespace App\Services;
 
+use App\Jobs\RunZapBaselineScan;
 use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\IpUtils;
 
 class ZapBaselineAssessmentService
 {
-    private const MAX_CHILDREN_PER_NODE = 80;
-
     private const MAX_ALERTS = 1000;
 
-    public function __construct(private DataSanitizer $sanitizer) {}
+    public function __construct(
+        private DataSanitizer $sanitizer,
+        private ZapBaselineRunner $runner,
+    ) {}
 
     public function start(Target $target): AssessmentSession
     {
         $this->assertTargetScope($target);
-        $this->apiConfig();
         $this->expireStaleScan();
 
         if (AssessmentSession::query()
@@ -32,128 +31,97 @@ class ZapBaselineAssessmentService
             throw new RuntimeException('Another ZAP Baseline crawl is in progress. Wait for it to finish before starting another.');
         }
 
-        $contextName = "coolmaster-target-{$target->id}-".str_replace('-', '', (string) str()->uuid());
-        $this->api('core/action/newSession', [
-            'name' => 'coolmaster-'.now()->format('YmdHis').'-'.$target->id,
-            'overwrite' => 'true',
-        ]);
-        $context = $this->api('context/action/newContext', ['contextName' => $contextName]);
-        $contextId = $context['contextId'] ?? null;
-        if (! is_string($contextId) || $contextId === '') {
-            throw new RuntimeException('ZAP did not return a scan context.');
-        }
-
-        $this->api('context/action/includeInContext', [
-            'contextName' => $contextName,
-            'regex' => $this->scopeRegex($target),
-        ]);
-        foreach ($this->exclusionRegexes($target) as $regex) {
-            $this->api('context/action/excludeFromContext', [
-                'contextName' => $contextName,
-                'regex' => $regex,
+        return DB::transaction(function () use ($target): AssessmentSession {
+            $run = $target->sessions()->create([
+                'name' => AssessmentSession::ZAP_BASELINE_NAME,
+                'methodology' => 'ZAP Docker Baseline traditional spider with a two-minute limit and a maximum of 80 children per node, followed by passive scan rules only. The scan context is restricted to the approved origin, path, and exclusions. Active scan rules are not run.',
+                'status' => 'In Progress',
+                'category' => 'Security Configuration',
+                'evidence' => 'ZAP Baseline scan queued for the registered URL.',
+                'scan_result' => [
+                    'scanner' => 'OWASP ZAP Baseline Docker',
+                    'url' => $target->url,
+                    'stage' => 'queued',
+                    'progress' => 0,
+                    'finding_ids' => [],
+                ],
             ]);
-        }
 
-        $this->api('spider/action/setOptionMaxDuration', ['Integer' => 2]);
-        $scan = $this->api('spider/action/scan', [
-            'url' => $target->url,
-            'maxChildren' => self::MAX_CHILDREN_PER_NODE,
-            'recurse' => 'true',
-            'contextName' => $contextName,
-            'subtreeOnly' => 'true',
-        ]);
-        $scanId = $scan['scan'] ?? null;
-        if (! is_string($scanId) || $scanId === '') {
-            throw new RuntimeException('ZAP did not return a spider scan identifier.');
-        }
+            RunZapBaselineScan::dispatch($target->id, $run->id)->onQueue('zap');
 
-        return $target->sessions()->create([
-            'name' => AssessmentSession::ZAP_BASELINE_NAME,
-            'methodology' => 'ZAP Baseline traditional spider with a two-minute limit and a maximum of 80 children per node, followed by passive scan rules only. The ZAP context is restricted to the approved origin, path, and exclusions. Active scan rules are not run.',
-            'status' => 'In Progress',
-            'category' => 'Security Configuration',
-            'evidence' => 'ZAP Baseline crawl started for the registered URL.',
-            'scan_result' => [
-                'scanner' => 'OWASP ZAP Baseline',
-                'url' => $target->url,
-                'stage' => 'spider',
-                'progress' => 0,
-                'context_name' => $contextName,
-                'spider_scan_id' => $scanId,
-                'finding_ids' => [],
-            ],
-        ]);
+            return $run;
+        });
     }
 
     /** @return array{status: string, progress: int, stage: string, error: ?string} */
-    public function refresh(Target $target, AssessmentSession $session): array
+    public function refresh(AssessmentSession $session): array
     {
-        $result = $session->scan_result ?? [];
+        if ($session->status === 'In Progress' && $session->created_at->lt(now()->subMinutes(20))) {
+            $this->fail($session, 'The ZAP Baseline job exceeded its 20-minute limit.');
+        }
+
+        return $this->statusResult($session->fresh());
+    }
+
+    public function run(int $targetId, int $sessionId): void
+    {
+        $target = Target::query()->findOrFail($targetId);
+        $session = AssessmentSession::query()
+            ->whereKey($sessionId)
+            ->where('target_id', $targetId)
+            ->where('name', AssessmentSession::ZAP_BASELINE_NAME)
+            ->firstOrFail();
+
         if ($session->status !== 'In Progress') {
-            return $this->statusResult($session);
+            return;
         }
 
-        if ($session->created_at->lt(now()->subMinutes(15))) {
-            return $this->fail($session, 'The ZAP Baseline crawl exceeded its 15-minute limit.');
-        }
+        $this->assertTargetScope($target);
+        $result = $session->scan_result ?? [];
+        $result['stage'] = 'scanning';
+        $session->forceFill(['scan_result' => $result])->save();
 
-        try {
-            $spiderStatus = $this->api('spider/view/status', [
-                'scanId' => $result['spider_scan_id'] ?? '',
-            ]);
-            $spiderProgress = filter_var($spiderStatus['status'] ?? null, FILTER_VALIDATE_INT);
-            if ($spiderProgress === false || $spiderProgress < 0 || $spiderProgress > 100) {
-                throw new RuntimeException('ZAP returned an invalid spider progress value.');
+        $report = $this->runner->scan(
+            $target,
+            $this->scopeRegex($target),
+            $this->exclusionRegexes($target),
+        );
+        $alerts = $this->normalizeReport($target, $report);
+
+        DB::transaction(function () use ($target, $session, $alerts): void {
+            $locked = AssessmentSession::query()->whereKey($session->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'In Progress') {
+                return;
             }
 
-            if ($spiderProgress < 100) {
-                $result['stage'] = 'spider';
-                $result['progress'] = min(90, (int) floor($spiderProgress * 0.9));
-                $session->forceFill(['scan_result' => $result])->save();
+            $findingIds = $this->saveAlerts($target, $alerts);
+            $result = $locked->scan_result ?? [];
+            $result['stage'] = 'complete';
+            $result['progress'] = 100;
+            $result['alert_count'] = count($findingIds);
+            $result['alert_limit_reached'] = count($alerts) >= self::MAX_ALERTS;
+            $result['finding_ids'] = $findingIds;
+            $locked->forceFill([
+                'status' => 'Completed',
+                'evidence' => 'ZAP Baseline completed with '.count($findingIds).' in-scope passive alert(s).'
+                    .($result['alert_limit_reached'] ? ' The 1,000-alert import limit was reached.' : ''),
+                'scan_result' => $result,
+            ])->save();
+        }, attempts: 3);
+    }
 
-                return $this->statusResult($session->fresh());
-            }
+    public function markFailed(int $sessionId, \Throwable $exception): void
+    {
+        $session = AssessmentSession::query()
+            ->whereKey($sessionId)
+            ->where('name', AssessmentSession::ZAP_BASELINE_NAME)
+            ->first();
 
-            $result['stage'] = 'passive';
-            $pending = $this->api('pscan/view/recordsToScan');
-            $recordsToScan = filter_var($pending['recordsToScan'] ?? null, FILTER_VALIDATE_INT);
-            if ($recordsToScan === false || $recordsToScan < 0) {
-                throw new RuntimeException('ZAP returned an invalid passive-scan queue value.');
-            }
-
-            if ($recordsToScan > 0) {
-                $result['progress'] = 95;
-                $session->forceFill(['scan_result' => $result])->save();
-
-                return $this->statusResult($session->fresh());
-            }
-
-            $alerts = $this->fetchAlerts($target);
-
-            return DB::transaction(function () use ($target, $session, $alerts): array {
-                $locked = AssessmentSession::query()->whereKey($session->id)->lockForUpdate()->firstOrFail();
-                if ($locked->status !== 'In Progress') {
-                    return $this->statusResult($locked);
-                }
-
-                $findingIds = $this->saveAlerts($target, $alerts);
-                $result = $locked->scan_result ?? [];
-                $result['stage'] = 'complete';
-                $result['progress'] = 100;
-                $result['alert_count'] = count($findingIds);
-                $result['alert_limit_reached'] = count($alerts) >= self::MAX_ALERTS;
-                $result['finding_ids'] = $findingIds;
-                $locked->forceFill([
-                    'status' => 'Completed',
-                    'evidence' => 'ZAP Baseline completed with '.count($findingIds).' in-scope passive alert(s).'
-                        .($result['alert_limit_reached'] ? ' The 1,000-alert import limit was reached.' : ''),
-                    'scan_result' => $result,
-                ])->save();
-
-                return $this->statusResult($locked);
-            }, attempts: 3);
-        } catch (RuntimeException $exception) {
-            return $this->fail($session, $exception->getMessage());
+        if ($session && $session->status === 'In Progress') {
+            $message = $exception instanceof RuntimeException
+                ? $exception->getMessage()
+                : 'The ZAP Baseline worker failed unexpectedly.';
+            $this->fail($session, $message);
         }
     }
 
@@ -165,7 +133,7 @@ class ZapBaselineAssessmentService
         return [
             'status' => $session->status,
             'progress' => (int) ($result['progress'] ?? 0),
-            'stage' => (string) ($result['stage'] ?? 'spider'),
+            'stage' => (string) ($result['stage'] ?? 'queued'),
             'error' => $result['error'] ?? null,
         ];
     }
@@ -184,6 +152,122 @@ class ZapBaselineAssessmentService
         ])->save();
 
         return $this->statusResult($session->fresh());
+    }
+
+    /** @param array<string, mixed> $report
+     * @return list<array<string, mixed>>
+     */
+    private function normalizeReport(Target $target, array $report): array
+    {
+        $sites = $report['site'] ?? null;
+        if (! is_array($sites) || $sites === []) {
+            throw new RuntimeException('ZAP Baseline JSON report did not contain any scanned sites.');
+        }
+        if (isset($sites['alerts'])) {
+            $sites = [$sites];
+        }
+
+        $alerts = [];
+        foreach ($sites as $site) {
+            if (! is_array($site)) {
+                throw new RuntimeException('ZAP Baseline produced an invalid site entry in its JSON report.');
+            }
+
+            $siteAlerts = $site['alerts'] ?? [];
+            if (! is_array($siteAlerts)) {
+                throw new RuntimeException('ZAP Baseline produced an invalid alert list in its JSON report.');
+            }
+
+            foreach ($siteAlerts as $alert) {
+                if (! is_array($alert)) {
+                    throw new RuntimeException('ZAP Baseline produced an invalid alert entry in its JSON report.');
+                }
+
+                $name = $alert['alert'] ?? $alert['name'] ?? null;
+                if (! is_string($name) || trim($name) === '') {
+                    throw new RuntimeException('ZAP Baseline produced an alert without a name.');
+                }
+
+                $base = [
+                    'name' => $name,
+                    'risk' => $this->reportRisk($alert),
+                    'confidence' => $this->reportConfidence($alert),
+                    'description' => $alert['desc'] ?? $alert['description'] ?? '',
+                    'solution' => $alert['solution'] ?? '',
+                    'alertRef' => $alert['alertRef'] ?? $alert['pluginid'] ?? '',
+                    'cweid' => $alert['cweid'] ?? '',
+                    'wascid' => $alert['wascid'] ?? '',
+                    'reference' => $alert['reference'] ?? '',
+                ];
+                $instances = $alert['instances'] ?? [];
+                if (! is_array($instances)) {
+                    throw new RuntimeException('ZAP Baseline produced an invalid alert instance list.');
+                }
+                if ($instances === []) {
+                    $instances = [$alert];
+                }
+
+                foreach ($instances as $instance) {
+                    if (! is_array($instance)) {
+                        throw new RuntimeException('ZAP Baseline produced an invalid alert instance.');
+                    }
+
+                    $url = $instance['uri'] ?? $instance['url'] ?? null;
+                    if (! is_string($url) || trim($url) === '') {
+                        throw new RuntimeException('ZAP Baseline produced an alert instance without a URL.');
+                    }
+                    if (! $target->permitsUrl($url)) {
+                        continue;
+                    }
+
+                    $alerts[] = [
+                        ...$base,
+                        'url' => $url,
+                        'method' => $instance['method'] ?? '',
+                        'param' => $instance['param'] ?? '',
+                        'evidence' => $instance['evidence'] ?? '',
+                    ];
+                    if (count($alerts) >= self::MAX_ALERTS) {
+                        return $alerts;
+                    }
+                }
+            }
+        }
+
+        return $alerts;
+    }
+
+    /** @param array<string, mixed> $alert */
+    private function reportRisk(array $alert): string
+    {
+        $riskCode = filter_var($alert['riskcode'] ?? null, FILTER_VALIDATE_INT);
+        if ($riskCode !== false) {
+            return match ($riskCode) {
+                3 => 'High',
+                2 => 'Medium',
+                1 => 'Low',
+                default => 'Informational',
+            };
+        }
+
+        return (string) ($alert['risk'] ?? strtok((string) ($alert['riskdesc'] ?? 'Informational'), ' ('));
+    }
+
+    /** @param array<string, mixed> $alert */
+    private function reportConfidence(array $alert): string
+    {
+        $confidence = filter_var($alert['confidence'] ?? null, FILTER_VALIDATE_INT);
+        if ($confidence !== false) {
+            return match ($confidence) {
+                3 => 'High',
+                2 => 'Medium',
+                1 => 'Low',
+                0 => 'False Positive',
+                default => 'Unknown',
+            };
+        }
+
+        return (string) ($alert['confidence'] ?? 'Unknown');
     }
 
     private function assertTargetScope(Target $target): void
@@ -243,71 +327,6 @@ class ZapBaselineAssessmentService
         }
     }
 
-    /** @return array{string, string} */
-    private function apiConfig(): array
-    {
-        $url = trim((string) config('services.zap.api_url'));
-        $key = trim((string) config('services.zap.api_key'));
-
-        if ($url === '') {
-            throw new RuntimeException('ZAP_API_URL is missing from this Laravel service\'s runtime environment.');
-        }
-        if ($key === '') {
-            throw new RuntimeException('ZAP_API_KEY is missing from this Laravel service\'s runtime environment.');
-        }
-
-        $parts = parse_url($url);
-        if (! is_array($parts)
-            || ! in_array($parts['scheme'] ?? '', ['http', 'https'], true)
-            || ! isset($parts['host'])
-            || isset($parts['user'])
-            || isset($parts['pass'])
-            || isset($parts['query'])
-            || isset($parts['fragment'])) {
-            throw new RuntimeException('ZAP_API_URL must be a valid base URL without credentials, query, or fragment.');
-        }
-
-        if ($parts['scheme'] !== 'https' && ! $this->isPrivateApiHost($parts['host'])) {
-            throw new RuntimeException('The ZAP API must use HTTPS unless it is on a private host.');
-        }
-
-        return [rtrim($url, '/'), $key];
-    }
-
-    private function isPrivateApiHost(string $host): bool
-    {
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return ! filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
-        }
-
-        return ! str_contains($host, '.') || str_ends_with($host, '.internal') || str_ends_with($host, '.local');
-    }
-
-    private function api(string $operation, array $parameters = []): array
-    {
-        [$url, $key] = $this->apiConfig();
-        try {
-            $response = Http::acceptJson()
-                ->withHeaders(['X-ZAP-API-Key' => $key])
-                ->withOptions(['allow_redirects' => false, 'proxy' => ''])
-                ->connectTimeout(3)
-                ->timeout(10)
-                ->get("{$url}/JSON/{$operation}/", $parameters);
-        } catch (ConnectionException $exception) {
-            throw new RuntimeException('Could not connect to the configured private ZAP API service.', previous: $exception);
-        }
-
-        $body = $response->json();
-        if (! $response->successful() || ! is_array($body)) {
-            throw new RuntimeException('The ZAP API returned an unsuccessful or invalid response.');
-        }
-        if (isset($body['code'], $body['message'])) {
-            throw new RuntimeException('ZAP API error: '.$this->sanitizer->redact((string) $body['message']));
-        }
-
-        return $body;
-    }
-
     private function scopeRegex(Target $target): string
     {
         $parts = parse_url($target->url);
@@ -354,69 +373,6 @@ class ZapBaselineAssessmentService
         }
 
         return $exclusions;
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function fetchAlerts(Target $target): array
-    {
-        $parts = parse_url($target->url);
-        $host = trim($parts['host'], '[]');
-        $port = $parts['port'] ?? 443;
-        $baseUrl = 'https://'.$this->formatHost($host).($port === 443 ? '' : ':'.$port);
-        $alerts = [];
-        $start = 0;
-        $pageSize = 100;
-
-        while ($start < self::MAX_ALERTS) {
-            $response = $this->api('core/view/alerts', [
-                'baseurl' => $baseUrl,
-                'start' => $start,
-                'count' => min($pageSize, self::MAX_ALERTS - $start),
-            ]);
-            $batch = $response['alerts'] ?? null;
-            if (! is_array($batch)) {
-                throw new RuntimeException('ZAP returned an invalid alert report.');
-            }
-
-            foreach ($batch as $alert) {
-                if (! is_array($alert)
-                    || ! is_string($alert['name'] ?? null)
-                    || trim($alert['name']) === '') {
-                    continue;
-                }
-
-                $instances = $alert['instances'] ?? [];
-                if (is_array($instances) && $instances !== []) {
-                    foreach ($instances as $instance) {
-                        $alertInstance = is_array($instance) ? [...$alert, ...$instance] : [];
-                        if (is_string($alertInstance['url'] ?? null) && $target->permitsUrl($alertInstance['url'])) {
-                            $alerts[] = $alertInstance;
-                            if (count($alerts) >= self::MAX_ALERTS) {
-                                break;
-                            }
-                        }
-                    }
-                } elseif (is_string($alert['url'] ?? null) && $target->permitsUrl($alert['url'])) {
-                    $alerts[] = $alert;
-                }
-
-                if (count($alerts) >= self::MAX_ALERTS) {
-                    break;
-                }
-            }
-
-            if (count($alerts) >= self::MAX_ALERTS) {
-                break;
-            }
-
-            $received = count($batch);
-            if ($received < $pageSize) {
-                break;
-            }
-            $start += $received;
-        }
-
-        return $alerts;
     }
 
     /** @param list<array<string, mixed>> $alerts
@@ -494,11 +450,11 @@ class ZapBaselineAssessmentService
         $stale = AssessmentSession::query()
             ->where('name', AssessmentSession::ZAP_BASELINE_NAME)
             ->where('status', 'In Progress')
-            ->where('created_at', '<', now()->subMinutes(15))
+            ->where('created_at', '<', now()->subMinutes(20))
             ->get();
 
         foreach ($stale as $session) {
-            $this->fail($session, 'The ZAP Baseline crawl exceeded its 15-minute limit.');
+            $this->fail($session, 'The ZAP Baseline job exceeded its 20-minute limit.');
         }
     }
 }

@@ -69,6 +69,6 @@ class PassiveAssessmentController extends Controller
     ): JsonResponse {
         abort_unless($run->target_id === $target->id && $run->name === AssessmentSession::ZAP_BASELINE_NAME, 404);
 
-        return response()->json($zap->refresh($target, $run), headers: ['Cache-Control' => 'no-store']);
+        return response()->json($zap->refresh($run), headers: ['Cache-Control' => 'no-store']);
     }
 }

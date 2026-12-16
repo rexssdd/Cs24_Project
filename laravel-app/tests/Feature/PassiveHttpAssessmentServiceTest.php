@@ -105,7 +105,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
 
         $this->get(route('targets.index'))->assertOk()
             ->assertSee('HTTPS passive scan results')
-            ->assertSee('OWASP-aligned passive alerts')
+            ->assertSee('Legacy one-response passive check alerts (not ZAP)')
             ->assertSee('8443/TCP')
             ->assertSee('HTTP 200')
             ->assertSee('The response did not set cookies.')
@@ -131,7 +131,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination);
         $this->get(route('targets.index'))->assertOk()
             ->assertSee('HTTP 204')
-            ->assertSee('No passive alerts were found in this response.')
+            ->assertSee('This one-response check observed none of its listed conditions; it did not run ZAP and does not establish that the site is secure.')
             ->assertDontSee($hstsFinding->title)
             ->assertDontSee($frameFinding->title);
         $this->assertDatabaseCount('assessment_sessions', 4);
@@ -364,7 +364,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             'name' => AssessmentSession::CONNECTION_CHECK_NAME,
         ]);
         $this->get(route('targets.index'))->assertOk()
-            ->assertSee('OWASP-aligned passive alerts')
+            ->assertSee('Legacy one-response passive check alerts (not ZAP)')
             ->assertDontSee('Connection observed')
             ->assertSee('Missing Content-Security-Policy header');
     }
@@ -606,7 +606,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         ])->get(route('targets.index'))->assertOk()
             ->assertSee('Scan just completed')
             ->assertSee('17 saved for this run')
-            ->assertDontSee('No passive alerts were found in this response.');
+            ->assertDontSee('This one-response check observed none of its listed conditions; it did not run ZAP and does not establish that the site is secure.');
 
         foreach ($alerts as $alert) {
             $response->assertSee($alert->title);
@@ -615,7 +615,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $this->withSession(['scan_run_id' => null])->get(route('targets.index'))->assertOk()
             ->assertSee('0 saved for this run')
             ->assertSee('View all alerts (17)')
-            ->assertSee('No passive alerts were found in this response.');
+            ->assertSee('This one-response check observed none of its listed conditions; it did not run ZAP and does not establish that the site is secure.');
     }
 
     public function test_it_records_missing_cookie_attributes_without_storing_cookie_values(): void

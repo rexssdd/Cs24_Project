@@ -163,7 +163,7 @@
                             @endif
                             <div class="table-wrap">
                                 <table>
-                                    <caption>{{ $isZapScan ? 'OWASP ZAP Baseline passive alerts' : 'OWASP-aligned passive alerts' }} · {{ count($visibleAlerts) }} saved for this run</caption>
+                                    <caption>{{ $isZapScan ? 'OWASP ZAP Baseline passive alerts' : 'Legacy one-response passive check alerts (not ZAP)' }} · {{ count($visibleAlerts) }} saved for this run</caption>
                                     <thead>
                                         <tr><th scope="col">Alert</th><th scope="col">Severity</th><th scope="col">Review source</th><th scope="col">Verification</th></tr>
                                     </thead>
@@ -182,11 +182,11 @@
                                                 @elseif($lastScan?->status === 'In Progress')
                                                     ZAP Baseline is still crawling the approved scope. Alerts will appear when passive processing finishes.
                                                 @elseif($lastScan?->status === 'Failed')
-                                                    The ZAP Baseline scan failed; review the error above and retry after correcting the scanner configuration.
+                                                    The ZAP Baseline scan failed; review the error above before retrying.
                                                 @elseif($isZapScan && $lastScan?->status === 'Completed')
                                                     ZAP Baseline reported no in-scope passive alerts.
                                                 @elseif($result)
-                                                    No passive alerts were found in this response.
+                                                    This one-response check observed none of its listed conditions; it did not run ZAP and does not establish that the site is secure.
                                                 @else
                                                     Select Run OWASP to check for alerts.
                                                 @endif
@@ -199,7 +199,7 @@
                                 <p>Some saved alert links from this run are unavailable.</p>
                             @endif
                             @if($lastScan && ! $isZapScan)
-                                <p>Each passive scan samples one response from the registered URL.</p>
+                                <p>This legacy scan sampled one response. Use Run OWASP to start a ZAP Baseline worker scan.</p>
                             @endif
                         </section>
                     @endif

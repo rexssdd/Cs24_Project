@@ -22,9 +22,9 @@ services:
         value: pgsql
       - key: DATABASE_URL
         sync: false
+      - key: QUEUE_CONNECTION
+        value: database
+      - key: DB_QUEUE_RETRY_AFTER
+        value: "840"
       - key: GROQ_API_KEY
-        sync: false
-      - key: ZAP_API_URL
-        sync: false
-      - key: ZAP_API_KEY
         sync: false
