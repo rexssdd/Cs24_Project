@@ -41,10 +41,10 @@
         <div class="advisory-actions">
             <article class="advisory-action">
                 <div>
-                    <h3>Finding analysis</h3>
-                    <p>Get an interpretation, remediation suggestion, and guidance for checking the evidence.</p>
+                    <h3>Automatic alert review</h3>
+                    <p>Review scan evidence and suggested remediation, then record your verification decision.</p>
                 </div>
-                <a class="button advisory-link" href="{{ route('findings.index', ['target_id' => $target?->id]) }}">Open findings <span aria-hidden="true">→</span></a>
+                <a class="button advisory-link" href="{{ route('findings.index', ['target_id' => $target?->id]) }}">Open alerts <span aria-hidden="true">→</span></a>
             </article>
             <article class="advisory-action">
                 <div>
@@ -151,14 +151,14 @@
     </div>
 
     <section class="panel">
-        <div class="panel-head"><h2>Latest findings</h2><a class="button" href="{{ route('findings.index', ['target_id' => $target?->id]) }}">Open review queue</a></div>
+        <div class="panel-head"><h2>Latest alerts</h2><a class="button" href="{{ route('findings.index', ['target_id' => $target?->id]) }}">View all alerts</a></div>
         @forelse($findings->take(10) as $finding)
             <a class="finding-row" href="{{ route('findings.show', $finding) }}">
                 <div><strong>{{ $finding->title }}</strong><small>{{ $finding->target->name }} · {{ $finding->category }} · {{ $finding->source }}</small></div>
                 <div><span class="badge severity-{{ strtolower($finding->severity) }}">{{ $finding->severity }}</span> <span class="badge status-{{ Str::slug($finding->status) }}">{{ $finding->status }}</span></div>
             </a>
         @empty
-            <div class="empty">Run a website scan or record a finding to start evidence review.</div>
+            <div class="empty">Run an OWASP passive scan to check for alerts.</div>
         @endforelse
     </section>
 @endsection

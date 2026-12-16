@@ -7,10 +7,10 @@
             <h2 id="scan-heading">Scan a registered website</h2>
             <p>Check the registered port or review the website’s response security headers and cookie attributes.</p>
         </div>
-        <a class="button" href="#register-target">Register a target</a>
+        <button class="button primary" id="open-registration" type="button" aria-haspopup="dialog" aria-controls="register-target">Register a target</button>
     </section>
 
-    <div class="grid-two scan-workspace">
+    <div>
         <section class="panel" aria-labelledby="registered-targets">
             <h2 id="registered-targets">Registered targets</h2>
             @forelse($targets as $target)
@@ -51,7 +51,7 @@
                         @elseif(! $target->permitsUrl($target->url))
                             <p>The registered URL is outside the approved scan scope.</p>
                         @else
-                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Checking connection…">
+                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Checking connection and preparing interpretation…">
                                 @csrf
                                 <input type="hidden" name="check" value="connection">
                                 <button class="button" type="submit">Run connection check</button>
@@ -62,7 +62,7 @@
                                 <button class="button primary" type="submit">Run OWASP passive scan</button>
                             </form>
                         @endif
-                        <a class="button" href="{{ route('findings.index', ['target_id' => $target->id]) }}">View findings</a>
+                        <a class="button" href="{{ route('findings.index', ['target_id' => $target->id]) }}">View all alerts</a>
                     </div>
 
                     @if($lastConnection)
@@ -80,6 +80,12 @@
                                         @else
                                             <tr><th scope="row">Recorded result</th><td>{{ $lastConnection->evidence }}</td></tr>
                                         @endif
+                                        @if(isset($connection['connection_advisory']))
+                                            <tr>
+                                                <th scope="row">Connection interpretation</th>
+                                                <td>{{ $connection['connection_advisory']['interpretation'] }} <span class="badge">{{ $connection['connection_advisory']['provider'] }}</span></td>
+                                            </tr>
+                                        @endif
                                     </tbody>
                                 </table>
                             </div>
@@ -93,17 +99,18 @@
                                 <table>
                                     <caption>OWASP-aligned passive alerts</caption>
                                     <thead>
-                                        <tr><th scope="col">Alert</th><th scope="col">Severity</th><th scope="col">Verification</th></tr>
+                                        <tr><th scope="col">Alert</th><th scope="col">Severity</th><th scope="col">Review source</th><th scope="col">Verification</th></tr>
                                     </thead>
                                     <tbody>
                                         @forelse($scanFindings->get($target->id, []) as $finding)
                                             <tr>
                                                 <td><a href="{{ route('findings.show', $finding) }}">{{ $finding->title }}</a></td>
                                                 <td><span class="badge severity-{{ strtolower($finding->severity) }}">{{ $finding->severity }}</span></td>
+                                                <td>{{ $finding->ai_advisory['provider'] ?? 'No saved review' }}</td>
                                                 <td><span class="badge status-{{ Str::slug($finding->status) }}">{{ $finding->status }}</span></td>
                                             </tr>
                                         @empty
-                                            <tr><td colspan="3">{{ $result ? 'No passive alerts were found in this response.' : 'Run the OWASP passive scan to list alerts here.' }}</td></tr>
+                                            <tr><td colspan="4">{{ $result ? 'No passive alerts were found in this response.' : 'Run the OWASP passive scan to list alerts here.' }}</td></tr>
                                         @endforelse
                                     </tbody>
                                 </table>
@@ -130,22 +137,36 @@
             @endforelse
         </section>
 
-        <section class="panel form-panel" id="register-target" aria-labelledby="registration-heading">
-            <h2 id="registration-heading">Register an authorized target</h2>
-            <form method="post" action="{{ route('targets.store') }}">
-                @csrf
-                <label>Target name<input name="name" value="{{ old('name') }}" required></label>
-                <label>Authorized URL<input name="url" type="url" value="{{ old('url') }}" placeholder="https://example.com/" required></label>
-                <label>Permitted ports<input name="permitted_ports" value="{{ old('permitted_ports') }}" placeholder="443" aria-describedby="port-help"></label>
-                <small id="port-help">Leave blank to use the URL’s port.</small>
-                <label>Authorization reference<input name="authorization_ref" value="{{ old('authorization_ref') }}" required></label>
-                <label>Owner or instructor approval<input name="owner_approval_ref" value="{{ old('owner_approval_ref') }}" required></label>
-                <label>Approved modules<textarea name="module_boundaries" rows="3" required>{{ old('module_boundaries') }}</textarea></label>
-                <label>Scope exclusions<textarea name="scope_exclusions" rows="3" aria-describedby="exclusions-help">{{ old('scope_exclusions') }}</textarea></label>
-                <small id="exclusions-help">Enter each excluded path or URL on its own line.</small>
-                <label>Assessment notes<textarea name="assessment_notes" rows="2">{{ old('assessment_notes') }}</textarea></label>
-                <button class="button primary" type="submit">Register target</button>
-            </form>
-        </section>
     </div>
+
+    @php($registrationErrors = $errors->getBag('targetRegistration'))
+    <dialog class="panel registration-modal" id="register-target" aria-labelledby="registration-heading" @if($registrationErrors->any()) data-open-on-load @endif>
+        <header class="panel-head">
+            <h2 id="registration-heading">Register an authorized target</h2>
+            <button class="button" type="button" data-close-registration>Close</button>
+        </header>
+        @if($registrationErrors->any())
+            <div class="alert error" role="alert" tabindex="-1" autofocus>
+                <ul>
+                    @foreach($registrationErrors->all() as $message)
+                        <li>{{ $message }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+        <form method="post" action="{{ route('targets.store') }}">
+            @csrf
+            <label>Target name<input name="name" value="{{ old('name') }}" required @unless($registrationErrors->any()) autofocus @endunless></label>
+            <label>Authorized URL<input name="url" type="url" value="{{ old('url') }}" placeholder="https://example.com/" required></label>
+            <label>Permitted ports<input name="permitted_ports" value="{{ old('permitted_ports') }}" placeholder="443" aria-describedby="port-help"></label>
+            <small id="port-help">Leave blank to use the URL’s port.</small>
+            <label>Authorization reference<input name="authorization_ref" value="{{ old('authorization_ref') }}" required></label>
+            <label>Owner or instructor approval<input name="owner_approval_ref" value="{{ old('owner_approval_ref') }}" required></label>
+            <label>Approved modules<textarea name="module_boundaries" rows="3" required>{{ old('module_boundaries') }}</textarea></label>
+            <label>Scope exclusions<textarea name="scope_exclusions" rows="3" aria-describedby="exclusions-help">{{ old('scope_exclusions') }}</textarea></label>
+            <small id="exclusions-help">Enter each excluded path or URL on its own line.</small>
+            <label>Assessment notes<textarea name="assessment_notes" rows="2">{{ old('assessment_notes') }}</textarea></label>
+            <button class="button primary" type="submit">Register target</button>
+        </form>
+    </dialog>
 @endsection

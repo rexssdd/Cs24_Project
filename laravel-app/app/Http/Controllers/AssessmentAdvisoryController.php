@@ -7,6 +7,7 @@ use App\Models\Target;
 use App\Services\AiAdvisoryService;
 use App\Services\AssessmentReport;
 use App\Services\DataSanitizer;
+use App\Services\PassiveHttpAssessmentService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,8 @@ class AssessmentAdvisoryController extends Controller
 {
     public function analyze(Request $request, Finding $finding, AiAdvisoryService $ai, DataSanitizer $sanitizer): RedirectResponse
     {
+        abort_if($finding->source === PassiveHttpAssessmentService::FINDING_SOURCE, 403);
+
         $validated = $request->validate([
             'evidence_excerpt' => 'required|string|max:2000',
             'approved_excerpt' => 'accepted',

@@ -511,8 +511,29 @@ textarea {
     color: #475b6b;
 }
 
-.scan-workspace {
-    align-items: start;
+.registration-modal {
+    width: min(34rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    color: var(--text);
+}
+
+.registration-modal::backdrop {
+    background: rgb(16 32 50 / 65%);
+}
+
+.registration-modal .panel-head {
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.registration-modal h2,
+.registration-modal .alert ul {
+    margin: 0;
+}
+
+.registration-modal .alert ul {
+    padding-inline-start: 20px;
 }
 
 .scan-target {
@@ -565,6 +586,17 @@ textarea {
     color: var(--navy);
     font-weight: 750;
     text-align: left;
+}
+
+.alert-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    margin-bottom: 16px;
+}
+
+.alert-filters label {
+    flex: 1 1 135px;
 }
 
 .scan-actions p {

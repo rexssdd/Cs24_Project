@@ -47,7 +47,7 @@ class TargetController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validated = $request->validateWithBag('targetRegistration', [
             'name' => 'required|string|max:150',
             'url' => 'required|url|max:255',
             'permitted_ports' => ['nullable', 'string', 'max:255', 'regex:/^\d{1,5}(?:\s*,\s*\d{1,5})*$/'],
@@ -60,14 +60,14 @@ class TargetController extends Controller
 
         $parsed = parse_url($validated['url']);
         if (! in_array($parsed['scheme'] ?? '', ['http', 'https'], true) || ! isset($parsed['host']) || isset($parsed['user']) || isset($parsed['pass']) || isset($parsed['query']) || isset($parsed['fragment'])) {
-            return back()->withErrors(['url' => 'Use an HTTP or HTTPS URL without credentials, a query, or a fragment.'])->withInput();
+            return back()->withErrors(['url' => 'Use an HTTP or HTTPS URL without credentials, a query, or a fragment.'], 'targetRegistration')->withInput();
         }
 
         $defaultPort = $parsed['port'] ?? ($parsed['scheme'] === 'https' ? 443 : 80);
         $ports = array_unique(array_map('intval', explode(',', $validated['permitted_ports'] ?? (string) $defaultPort)));
         $portList = implode(', ', $ports);
         if (min($ports) < 1 || max($ports) > 65535 || ! in_array($defaultPort, $ports, true) || strlen($portList) > 255) {
-            return back()->withErrors(['permitted_ports' => 'Ports must be 1 to 65535 and include the registered URL port.'])->withInput();
+            return back()->withErrors(['permitted_ports' => 'Ports must be 1 to 65535 and include the registered URL port.'], 'targetRegistration')->withInput();
         }
         Target::create([
             ...$validated,

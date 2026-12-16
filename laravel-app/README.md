@@ -24,7 +24,7 @@ If PowerShell says `composer` is not recognized, restart the VS Code terminal. C
 
 Set `APP_PASSWORD` to a strong password. Set `GROQ_API_KEY` in your local `.env` to enable finding advisories and executive assessment summaries. The default `GROQ_MODEL` is `openai/gpt-oss-120b`. The application uses local guidance when the key is absent or Groq cannot return a usable response.
 
-Open a saved finding to submit a reviewed evidence excerpt. From **Assessment report**, select a target to generate an executive summary and approve it for export. Live scans and PDF export work without Groq. Run `php artisan migrate` after upgrading to add the saved advisories and category evidence fields.
+From **Assessment report**, select a target to generate an executive summary and approve it for export. Live scans and PDF export work without Groq. Run `php artisan migrate` after upgrading to add the saved advisories and category evidence fields.
 
 ## Render and Supabase
 
@@ -35,6 +35,10 @@ Set `DATABASE_URL` to the Supabase PostgreSQL connection URI, `APP_KEY` to a Lar
 To enable live advisory analysis on Render, set `GROQ_API_KEY` in the service's environment settings and redeploy.
 
 After upgrading, run `php artisan migrate` to enable per-scan results. In **Website scans & scope**, register the authorized public HTTPS URL. **Run connection check** records the port and response status. **Run OWASP passive scan** checks response headers and cookie attributes. Each button sends one HEAD request. Open an alert to confirm or reject it and record the reason.
+
+The connection check automatically sends its HTTP status, protocol, port, and TLS verification result to Groq when `GROQ_API_KEY` is configured. The results table labels the interpretation’s source and shows local guidance if Groq is unavailable.
+
+The passive scan automatically creates and reviews alerts. When Groq is configured, the app sends a batch of the scan’s predefined observations for interpretation, suggested remediation, verification guidance, and suggested severity. The **Alerts & verification** page shows every recorded alert and its review source. The assessor adds notes and saves the final verification status. Confirmed alerts enter the confirmed section of the report.
 
 ## Local HTTP demo
 

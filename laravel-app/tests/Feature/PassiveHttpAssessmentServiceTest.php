@@ -21,6 +21,13 @@ class PassiveHttpAssessmentServiceTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['services.groq.key' => null]);
+    }
+
     public function test_assessor_can_run_a_website_scan_and_see_the_latest_result_for_that_target(): void
     {
         Http::preventStrayRequests();
@@ -154,6 +161,8 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             ->assertSee('8000/TCP')
             ->assertSee('HTTP 204')
             ->assertSee('Plain HTTP')
+            ->assertSee('Connection interpretation')
+            ->assertSee('Local guidance')
             ->assertSee('Run the OWASP passive scan to list alerts here.');
 
         $this->post($scanUrl, ['check' => 'passive'])->assertRedirect($destination)->assertSessionHas('success');
@@ -166,6 +175,127 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         Http::assertSentCount(2);
         Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
             && $request->url() === 'http://127.0.0.1:8000/');
+    }
+
+    public function test_passive_scan_automatically_reviews_all_alerts_without_assigning_final_status(): void
+    {
+        config(['services.groq.key' => 'fake-groq-key']);
+        $groqUrl = 'https://api.groq.com/openai/v1/chat/completions';
+        $targetUrl = 'https://8.8.8.8/private-response/';
+        $review = [
+            'interpretation' => 'The response did not establish an HSTS policy.',
+            'remediation' => 'Review the HTTPS response configuration.',
+            'validation' => 'Compare the configured HSTS policy with the recorded response.',
+            'severity' => 'Medium',
+            'status' => 'Confirmed',
+        ];
+        Http::preventStrayRequests();
+        Http::fake([
+            $targetUrl => Http::response('', 200, [
+                'Content-Security-Policy' => "frame-ancestors 'none'",
+                'X-Content-Type-Options' => 'nosniff',
+                'Set-Cookie' => 'session=fixture-secret; Secure; SameSite=Lax; HttpOnly',
+            ]),
+            $groqUrl => Http::response([
+                'choices' => [['message' => ['content' => json_encode(['alerts' => [1 => $review, 99 => $review]])]]],
+            ]),
+        ]);
+        $target = Target::create([
+            'name' => 'Authorized passive scan target',
+            'url' => $targetUrl,
+            'host' => '8.8.8.8',
+            'permitted_ports' => '443',
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Public page response',
+            'active' => true,
+        ]);
+
+        $this->withSession(['assessor_authenticated' => true])
+            ->post(route('targets.passive-assessment', $target), ['check' => 'passive'])
+            ->assertRedirect(route('targets.index').'#target-'.$target->id);
+
+        $alerts = $target->findings()->orderBy('id')->get();
+        $this->assertCount(2, $alerts);
+        $this->assertSame(['Needs Review', 'Needs Review'], $alerts->pluck('status')->all());
+        $this->assertSame(['Groq', 'Local guidance'], $alerts->pluck('ai_advisory.provider')->all());
+        $this->assertSame('Low', $alerts[0]->severity);
+        $this->assertSame('Medium', $alerts[0]->ai_advisory['severity']);
+        $this->assertArrayNotHasKey('status', $alerts[0]->ai_advisory);
+        $this->assertDatabaseEmpty('verification_histories');
+        $this->get(route('findings.index'))->assertOk()
+            ->assertSee('Security alerts')
+            ->assertSee($alerts[0]->title)
+            ->assertSee($alerts[1]->title)
+            ->assertSee('Local guidance');
+        $this->get(route('findings.show', $alerts[0]))->assertOk()
+            ->assertSee('Automatic alert review')
+            ->assertSee($review['interpretation'])
+            ->assertDontSee('Analyze evidence');
+
+        Http::assertSentCount(2);
+        Http::assertSent(function (Request $request) use ($groqUrl, $alerts): bool {
+            if ($request->url() !== $groqUrl) {
+                return false;
+            }
+
+            $metadata = json_decode($request->data()['messages'][1]['content'], true);
+
+            return $metadata['http_status'] === 200 && $metadata['protocol'] === 'HTTPS'
+                && array_column($metadata['observations'], 'title') === $alerts->pluck('title')->all()
+                && ! str_contains($request->body(), 'fixture-secret')
+                && ! str_contains($request->body(), 'private-response')
+                && ! str_contains($request->body(), '8.8.8.8');
+        });
+    }
+
+    public function test_connection_check_sends_only_connection_metadata_and_saves_the_ai_interpretation(): void
+    {
+        config(['services.groq.key' => 'fake-groq-key']);
+        $groqUrl = 'https://api.groq.com/openai/v1/chat/completions';
+        $targetUrl = 'https://8.8.8.8:8443/private-scope-fixture/';
+        Http::preventStrayRequests();
+        Http::fake([
+            $targetUrl => Http::response('', 302, [
+                'Location' => 'https://outside.example/',
+                'Set-Cookie' => 'session=fixture-secret',
+            ]),
+            $groqUrl => Http::response([
+                'choices' => [['message' => ['content' => json_encode([
+                    'interpretation' => 'The endpoint responded with an HTTP redirect over verified TLS.',
+                ])]]],
+            ]),
+        ]);
+        $target = Target::create([
+            'name' => 'Private scope fixture',
+            'url' => $targetUrl,
+            'host' => '8.8.8.8',
+            'permitted_ports' => '8443',
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Public page response',
+            'active' => true,
+        ]);
+
+        $this->withSession(['assessor_authenticated' => true])
+            ->post(route('targets.passive-assessment', $target), ['check' => 'connection'])
+            ->assertRedirect(route('targets.index').'#target-'.$target->id);
+
+        $this->assertSame('Groq', $target->connectionChecks()->sole()->scan_result['connection_advisory']['provider']);
+        $this->assertDatabaseEmpty('findings');
+        $this->get(route('targets.index'))->assertOk()
+            ->assertSee('The endpoint responded with an HTTP redirect over verified TLS.');
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $request): bool => $request->url() === $groqUrl
+            && $request->method() === 'POST'
+            && json_decode($request->data()['messages'][1]['content'], true) === [
+                'method' => 'HEAD',
+                'protocol' => 'HTTPS',
+                'port' => 8443,
+                'http_status' => 302,
+                'tls_certificate_verified' => true,
+                'redirects_followed' => false,
+            ]);
     }
 
     #[TestWith(['production', '127.0.0.1', 8000])]

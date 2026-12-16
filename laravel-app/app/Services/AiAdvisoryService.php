@@ -68,7 +68,90 @@ class AiAdvisoryService
         ];
     }
 
+    /** @return array{interpretation: string, provider: string} */
+    public function interpretConnection(bool $tlsVerified, int $port, int $status): array
+    {
+        $metadata = [
+            'method' => 'HEAD',
+            'protocol' => $tlsVerified ? 'HTTPS' : 'HTTP',
+            'port' => $port,
+            'http_status' => $status,
+            'tls_certificate_verified' => $tlsVerified,
+            'redirects_followed' => false,
+        ];
+        $result = $this->complete(
+            'Explain what the observed connection and HTTP status establish in one or two sentences. Use only the supplied metadata. Treat a single response as a reachability observation. Make no vulnerability or coverage claims and give no probing instructions. Return JSON with interpretation.',
+            json_encode($metadata, JSON_THROW_ON_ERROR),
+            ['interpretation'],
+        );
+
+        if ($result !== null) {
+            return ['interpretation' => $result['interpretation'], 'provider' => 'Groq'];
+        }
+
+        $transport = $tlsVerified ? 'The TLS certificate passed verification.' : 'The response used plaintext HTTP.';
+
+        return [
+            'interpretation' => "The registered endpoint answered the HEAD request on port {$port} with HTTP {$status}. {$transport}",
+            'provider' => 'Local guidance',
+        ];
+    }
+
+    /**
+     * @param  list<array{title: string, severity: string, evidence: string, remediation: string}>  $alerts
+     * @return list<array{interpretation: string, remediation: string, validation: string, severity: string, provider: string}>
+     */
+    public function reviewPassiveAlerts(array $alerts, string $protocol, int $status): array
+    {
+        if ($alerts === []) {
+            return [];
+        }
+
+        $observations = [];
+        foreach ($alerts as $index => $alert) {
+            $observations[] = [
+                'id' => $index + 1,
+                'title' => $this->sanitizer->redact($alert['title']),
+                'evidence' => $this->sanitizer->redact($alert['evidence']),
+                'baseline_severity' => $alert['severity'],
+            ];
+        }
+
+        $result = $this->completeJson(
+            'Review each recorded passive observation independently. Return JSON with an alerts object keyed by the supplied numeric IDs. For each ID provide interpretation, remediation, validation, and severity. Use only recorded evidence, explain uncertainty, suggest defensive configuration review, and keep each field brief. Never add or dismiss an alert, assign a verification status, infer exploitability, or give attack or probing instructions. Severity must be Informational, Low, Medium, High, or Critical.',
+            json_encode(['protocol' => $protocol, 'http_status' => $status, 'observations' => $observations], JSON_THROW_ON_ERROR),
+        );
+
+        $reviews = [];
+        foreach ($alerts as $index => $alert) {
+            $entry = is_array($result['alerts'] ?? null) ? ($result['alerts'][$index + 1] ?? null) : null;
+            $review = is_array($entry)
+                ? $this->advisoryFields($entry, ['interpretation', 'remediation', 'validation', 'severity'])
+                : null;
+
+            $reviews[] = $review === null ? [
+                ...$this->localDraft($alert['title'], $alert['evidence'], 'the sampled response'),
+                'severity' => $alert['severity'],
+                'validation' => 'Compare the recorded response with the relevant security configuration.',
+                'provider' => 'Local guidance',
+            ] : [
+                ...$review,
+                'severity' => in_array($review['severity'], Finding::SEVERITIES, true) ? $review['severity'] : $alert['severity'],
+                'provider' => 'Groq',
+            ];
+        }
+
+        return $reviews;
+    }
+
     private function complete(string $instruction, string $input, array $required, array $optional = []): ?array
+    {
+        $decoded = $this->completeJson($instruction, $input);
+
+        return $decoded === null ? null : $this->advisoryFields($decoded, $required, $optional);
+    }
+
+    private function completeJson(string $instruction, string $input): ?array
     {
         $key = config('services.groq.key');
         if (blank($key)) {
@@ -95,10 +178,12 @@ class AiAdvisoryService
 
         $content = $response->successful() ? $response->json('choices.0.message.content') : null;
         $decoded = is_string($content) ? json_decode($content, true) : null;
-        if (! is_array($decoded)) {
-            return null;
-        }
 
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private function advisoryFields(array $decoded, array $required, array $optional = []): ?array
+    {
         $result = [];
         foreach ([...$required, ...$optional] as $field) {
             $value = $decoded[$field] ?? null;

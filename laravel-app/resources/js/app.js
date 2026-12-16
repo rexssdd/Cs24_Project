@@ -1,3 +1,17 @@
+const registration = document.getElementById('register-target');
+
+if (registration) {
+    const trigger = document.getElementById('open-registration');
+
+    trigger.addEventListener('click', () => registration.showModal());
+    registration.querySelector('[data-close-registration]').addEventListener('click', () => registration.close());
+    registration.addEventListener('close', () => trigger.focus());
+
+    if (registration.hasAttribute('data-open-on-load')) {
+        registration.showModal();
+    }
+}
+
 for (const form of document.querySelectorAll('[data-advisory-form], [data-busy-label]')) {
     const button = form.querySelector('button[type="submit"]');
     const label = button.textContent;

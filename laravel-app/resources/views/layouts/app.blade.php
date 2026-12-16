@@ -18,7 +18,7 @@
       @foreach([
         ['dashboard', 'dashboard', 'Overview'],
         ['targets.*', 'targets.index', 'Website scans & scope'],
-        ['findings.*', 'findings.index', 'Findings & AI review'],
+        ['findings.*', 'findings.index', 'Alerts & verification'],
         ['report.*', 'report.index', 'Report & summary'],
         ['documentation', 'documentation', 'Methodology'],
       ] as [$pattern, $routeName, $label])

@@ -47,6 +47,33 @@ class ScopeAndVerificationFeatureTest extends TestCase
         ]);
     }
 
+    public function test_registration_modal_reopens_with_the_submitted_values_after_validation_fails(): void
+    {
+        $page = route('targets.index');
+        $this->withSession(['assessor_authenticated' => true]);
+        $this->get($page)->assertOk()
+            ->assertSee('<dialog class="panel registration-modal"', false)
+            ->assertDontSee('data-open-on-load');
+
+        $response = $this->from($page)->post(route('targets.store'), [
+            'name' => 'Demo target with an invalid port',
+            'url' => 'https://example.test/',
+            'permitted_ports' => '8080',
+            'authorization_ref' => 'LAB-AUTH-001',
+            'owner_approval_ref' => 'OWNER-APPROVAL-001',
+            'module_boundaries' => 'Booking',
+        ]);
+        $response->assertRedirect($page)->assertSessionHasErrorsIn('targetRegistration', ['permitted_ports']);
+
+        $sessionCookie = config('session.cookie');
+        $this->withCookie($sessionCookie, $response->getCookie($sessionCookie)->getValue())
+            ->get($page)->assertOk()
+            ->assertSee('data-open-on-load')
+            ->assertSee('Ports must be 1 to 65535 and include the registered URL port.')
+            ->assertSee('value="Demo target with an invalid port"', false);
+        $this->assertDatabaseEmpty('targets');
+    }
+
     public function test_finding_verification_records_history(): void
     {
         $target = Target::create([

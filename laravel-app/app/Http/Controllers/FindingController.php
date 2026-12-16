@@ -16,46 +16,16 @@ class FindingController extends Controller
     public function index(Request $request)
     {
         return view('findings.index', [
-            'targets' => Target::where('active', true)->latest()->get(),
+            'targets' => Target::latest()->get(),
             'findings' => Finding::with('target')
                 ->when($request->integer('target_id'), fn ($query, $id) => $query->where('target_id', $id))
                 ->when($request->filled('severity'), fn ($query) => $query->where('severity', $request->string('severity')))
                 ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
                 ->when($request->filled('source'), fn ($query) => $query->where('source', $request->string('source')))
                 ->latest()
+                ->orderByDesc('id')
                 ->get(),
         ]);
-    }
-
-    public function store(Request $request, AiAdvisoryService $ai, DataSanitizer $sanitizer)
-    {
-        $validated = $request->validate([
-            'target_id' => 'required|exists:targets,id',
-            'title' => 'required|string|max:255',
-            'affected_component' => 'required|string|max:255',
-            'category' => ['required', Rule::in(Finding::CATEGORIES)],
-            'severity' => 'required|in:Informational,Low,Medium,High,Critical',
-            'evidence' => 'required|string|max:10000',
-            'reproduction_notes' => 'nullable|string|max:5000',
-            'remediation' => 'nullable|string|max:5000',
-        ]);
-        $target = Target::findOrFail($validated['target_id']);
-        if (! $target->hasRecordedAuthorization()) {
-            return back()->withErrors(['target_id' => 'The target must be active and have recorded authorization and owner approval.'])->withInput();
-        }
-        $evidence = $sanitizer->redact($validated['evidence']);
-        $draft = $ai->draft($validated['title'], $evidence, $validated['category'], $validated['affected_component'], useGroq: false);
-        $finding = Finding::create([
-            ...$validated,
-            'status' => 'Needs Review',
-            'evidence' => $evidence,
-            'reproduction_notes' => $sanitizer->redact($validated['reproduction_notes'] ?? ''),
-            'remediation' => $sanitizer->redact(($validated['remediation'] ?? '') ?: $draft['remediation']),
-            'ai_interpretation' => $draft['interpretation'],
-            'source' => 'Manual',
-        ]);
-
-        return redirect()->route('findings.show', $finding);
     }
 
     public function show(Finding $finding, DataSanitizer $sanitizer)

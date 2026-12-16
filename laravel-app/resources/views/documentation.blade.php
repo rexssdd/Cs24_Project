@@ -13,8 +13,8 @@
                 <li>Record the approved CoolMaster URL, ports, modules, exclusions, and written authorization.</li>
                 <li>Open Website scans &amp; scope and run the connection check and OWASP passive scan for the registered target.</li>
                 <li>Record evidence and outcomes for at least three assessment categories. Include checks that found no issue.</li>
-                <li>Use Finding analysis for an interpretation, defensive remediation, and a suggested verification step.</li>
-                <li>Confirm, reject, or defer each finding. Record the rationale and validated severity.</li>
+                <li>Open Alerts &amp; verification to see the automatically generated alert reviews.</li>
+                <li>Confirm, reject, or defer each alert. Record your notes and the final severity.</li>
                 <li>Generate an executive summary. Review it alongside the confirmed remediation priorities and approve it for export.</li>
                 <li>Export the selected target's report with methodology, evidence, severity, recommendations, and the verification audit.</li>
             </ol>
@@ -29,7 +29,7 @@
         </section>
         <section>
             <h3>Data protection</h3>
-            <p>Keep technical evidence in authorized storage. Submit only reviewed excerpts using synthetic values for Finding analysis. Executive summaries use counts by verification status, severity, and category.</p>
+            <p>Keep technical evidence in authorized storage. Automatic reviews send predefined scan observations to the configured AI provider. Executive summaries use counts by verification status, severity, and category.</p>
         </section>
     </article>
 @endsection

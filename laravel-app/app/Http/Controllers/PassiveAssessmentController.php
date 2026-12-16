@@ -25,8 +25,9 @@ class PassiveAssessmentController extends Controller
 
         $message = match (true) {
             $connectionOnly => 'Connection check completed.',
-            $count === 0 => 'Passive scan completed. The sampled response had no baseline header or cookie observations.',
-            default => "Passive scan completed with {$count} candidate observations.",
+            $count === 0 => 'Passive scan completed. No alerts were detected in the sampled response.',
+            $count === 1 => 'Passive scan completed with 1 alert.',
+            default => "Passive scan completed with {$count} alerts.",
         };
 
         return $redirect->with('success', $message);

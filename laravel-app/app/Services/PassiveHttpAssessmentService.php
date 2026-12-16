@@ -121,9 +121,15 @@ class PassiveHttpAssessmentService
             ],
         ];
 
-        DB::transaction(function () use ($target, $issues, $status, $protocol, $session): void {
+        if ($connectionOnly) {
+            $session['scan_result']['connection_advisory'] = $this->ai->interpretConnection($isHttps, $port, $status);
+        }
+
+        $reviews = $this->ai->reviewPassiveAlerts($issues, $protocol, $status);
+
+        DB::transaction(function () use ($target, $issues, $reviews, $status, $protocol, $session): void {
             Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
-            $session['scan_result']['finding_ids'] = $this->recordFindings($target, $issues, $status, $protocol);
+            $session['scan_result']['finding_ids'] = $this->recordFindings($target, $issues, $reviews, $status, $protocol);
             $target->sessions()->create($session);
         }, attempts: 3);
 
@@ -132,13 +138,15 @@ class PassiveHttpAssessmentService
 
     /**
      * @param  list<array{title: string, severity: string, evidence: string, remediation: string}>  $issues
+     * @param  list<array{interpretation: string, remediation: string, validation: string, severity: string, provider: string}>  $reviews
      * @return list<int>
      */
-    private function recordFindings(Target $target, array $issues, int $status, string $protocol): array
+    private function recordFindings(Target $target, array $issues, array $reviews, int $status, string $protocol): array
     {
         $findingIds = [];
 
-        foreach ($issues as $issue) {
+        foreach ($issues as $index => $issue) {
+            $advisory = $reviews[$index];
             $evidence = $this->sanitizer->redact("{$protocol} HEAD returned HTTP {$status}. ".$issue['evidence']);
             $finding = Finding::firstOrNew([
                 'target_id' => $target->id,
@@ -148,18 +156,13 @@ class PassiveHttpAssessmentService
             ]);
 
             if ($finding->exists) {
+                if ($advisory['provider'] === 'Groq' || ($finding->ai_advisory['provider'] ?? null) !== 'Groq') {
+                    $finding->forceFill(['ai_advisory' => $advisory])->save();
+                }
                 $findingIds[] = $finding->id;
 
                 continue;
             }
-
-            $advisory = $this->ai->draft(
-                $issue['title'],
-                $evidence,
-                'Security Configuration',
-                $target->host,
-                useGroq: false,
-            );
 
             $finding->fill([
                 'status' => 'Needs Review',
@@ -172,7 +175,7 @@ class PassiveHttpAssessmentService
                 'reproduction_notes' => "One {$protocol} HEAD request to the registered URL. Redirects were disabled.",
                 'remediation' => $advisory['remediation'] ?: $issue['remediation'],
             ]);
-            $finding->save();
+            $finding->forceFill(['ai_advisory' => $advisory])->save();
             $findingIds[] = $finding->id;
         }
 

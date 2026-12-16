@@ -1,10 +1,13 @@
 @extends('layouts.app')
-@section('title', 'Finding Review')
-@section('heading', 'Finding review')
+@section('title', 'Alert Review')
+@section('heading', 'Alert review')
 @section('content')
+    @php
+        $isScanAlert = $finding->source === \App\Services\PassiveHttpAssessmentService::FINDING_SOURCE;
+    @endphp
     <div class="scan-actions">
-        <a class="back-link" href="{{ route('findings.index') }}">&#8592; Back to findings</a>
-        @if($finding->source === \App\Services\PassiveHttpAssessmentService::FINDING_SOURCE)
+        <a class="back-link" href="{{ route('findings.index') }}">&#8592; Back to alerts</a>
+        @if($isScanAlert)
             <a class="back-link" href="{{ route('targets.index') }}#target-{{ $finding->target_id }}">Back to website scan</a>
         @endif
     </div>
@@ -23,13 +26,13 @@
                 </dl>
                 <h3>Recorded evidence</h3>
                 <pre class="advisory-copy">{{ $finding->evidence }}</pre>
-                @if($finding->reproduction_notes)<h3>Assessor notes</h3><p class="advisory-copy">{{ $finding->reproduction_notes }}</p>@endif
+                @if($finding->reproduction_notes)<h3>Observation notes</h3><p class="advisory-copy">{{ $finding->reproduction_notes }}</p>@endif
             </article>
 
             <article class="panel advisory-panel" id="advisory">
                 <div class="panel-head">
-                    <div><p class="eyebrow">Evidence analysis</p><h2>Finding advisory</h2></div>
-                    <span class="badge">{{ $finding->ai_advisory['provider'] ?? (filled(config('services.groq.key')) ? 'Groq configured' : 'Local guidance') }}</span>
+                    <h2>{{ $isScanAlert ? 'Automatic alert review' : 'Finding advisory' }}</h2>
+                    <span class="badge">{{ $finding->ai_advisory['provider'] ?? ($finding->ai_interpretation ? 'Saved guidance' : 'Awaiting review') }}</span>
                 </div>
                 @if($finding->ai_advisory)
                     <h3>Interpretation</h3><p class="advisory-copy">{{ $finding->ai_advisory['interpretation'] }}</p>
@@ -40,7 +43,7 @@
                     <p class="advisory-copy">{{ $finding->ai_interpretation }}</p>
                     <p><small>Saved guidance</small></p>
                 @endif
-                @if($finding->target->hasRecordedAuthorization())
+                @if(! $isScanAlert && $finding->target->hasRecordedAuthorization())
                     <form method="post" data-advisory-form action="{{ route('findings.advisory', $finding) }}">
                         @csrf
                         <label>Reviewed evidence excerpt
@@ -59,7 +62,7 @@
 
         <article class="panel">
             <h2>Assessor verification</h2>
-            <p>Use the recorded evidence to decide the status and final severity.</p>
+            <p>Record your notes and decide the alert’s status and final severity. Confirmed alerts appear in the final report.</p>
             @php
                 $advisory = $finding->ai_advisory ?? [];
             @endphp
@@ -104,7 +107,7 @@
                     </select>
                 </label>
                 <label>Assessor name or identifier<input name="assessor_name" value="{{ old('assessor_name', $finding->assessor_name) }}" maxlength="150"></label>
-                <label>Risk and decision rationale<textarea name="justification" rows="4">{{ old('justification', $finding->justification) }}</textarea></label>
+                <label>Assessor notes and decision rationale<textarea name="justification" rows="4">{{ old('justification', $finding->justification) }}</textarea></label>
                 <label>Remediation for the report<textarea name="remediation" rows="4">{{ old('remediation', $finding->remediation) }}</textarea></label>
                 <button class="button primary" type="submit">Save verification</button>
             </form>
