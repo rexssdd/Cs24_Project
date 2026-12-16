@@ -59,9 +59,9 @@ class PassiveHttpAssessmentService
             $response = Http::withOptions([
                 'allow_redirects' => false,
                 'verify' => true,
+                'proxy' => '',
                 'curl' => [
                     CURLOPT_CONNECT_TO => ["::{$connectionHost}:{$port}"],
-                    CURLOPT_PROXY => '',
                 ],
             ])
                 ->setHandler(new CurlHandler)

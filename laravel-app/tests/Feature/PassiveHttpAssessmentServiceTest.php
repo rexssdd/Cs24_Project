@@ -5,9 +5,13 @@ namespace Tests\Feature;
 use App\Models\Finding;
 use App\Models\Target;
 use App\Services\PassiveHttpAssessmentService;
+use Closure;
+use GuzzleHttp\Handler\CurlFactory;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Psr\Http\Message\RequestInterface;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -18,6 +22,16 @@ class PassiveHttpAssessmentServiceTest extends TestCase
     public function test_assessor_can_run_a_website_scan_and_see_the_latest_result_for_that_target(): void
     {
         Http::preventStrayRequests();
+        Http::globalMiddleware(static function (callable $handler): Closure {
+            return static function (RequestInterface $request, array $options) use ($handler): PromiseInterface {
+                // Validate the real cURL options before serving the simulated response.
+                $factory = new CurlFactory(0);
+                $factory->release($factory->create($request, $options));
+                self::assertSame('', $options['proxy'] ?? null);
+
+                return $handler($request, $options);
+            };
+        });
         $secureHeaders = [
             'Content-Security-Policy' => "default-src 'self'; frame-ancestors 'none'",
             'X-Content-Type-Options' => 'nosniff',
