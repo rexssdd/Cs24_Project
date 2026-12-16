@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
 use GuzzleHttp\Handler\CurlHandler;
@@ -15,6 +14,8 @@ use Symfony\Component\HttpFoundation\IpUtils;
 class PassiveHttpAssessmentService
 {
     public const SESSION_NAME = 'Passive HTTPS posture check';
+
+    public const FINDING_SOURCE = 'Passive HTTP';
 
     public function __construct(
         private DataSanitizer $sanitizer,
@@ -85,19 +86,52 @@ class PassiveHttpAssessmentService
             : 'Reviewed attributes on cookies set by the response.';
         $evidence = "HTTPS responded on port {$port} with HTTP {$status}. Candidate observations: ".count($issues).". {$cookieOutcome}";
 
-        DB::transaction(function () use ($target, $issues, $status, $evidence): void {
+        DB::transaction(function () use ($target, $issues, $status, $port, $cookieOutcome, $evidence): void {
             Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
-            $this->recordResults($target, $issues, $status, $evidence);
+            $findingIds = $this->recordFindings($target, $issues, $status);
+
+            $target->sessions()->create([
+                'name' => self::SESSION_NAME,
+                'methodology' => "One HTTPS HEAD request to {$target->url} with certificate verification enabled. Redirects were disabled. Reviewed response security headers and available cookie attributes.",
+                'status' => 'Completed',
+                'category' => 'Security Configuration',
+                'evidence' => $evidence,
+                'scan_result' => [
+                    'url' => $target->url,
+                    'port' => $port,
+                    'http_status' => $status,
+                    'cookie_outcome' => $cookieOutcome,
+                    'finding_ids' => $findingIds,
+                ],
+            ]);
         }, attempts: 3);
 
         return count($issues);
     }
 
-    /** @param list<array{title: string, severity: string, evidence: string, remediation: string}> $issues */
-    private function recordResults(Target $target, array $issues, int $status, string $scanEvidence): void
+    /**
+     * @param  list<array{title: string, severity: string, evidence: string, remediation: string}>  $issues
+     * @return list<int>
+     */
+    private function recordFindings(Target $target, array $issues, int $status): array
     {
+        $findingIds = [];
+
         foreach ($issues as $issue) {
             $evidence = $this->sanitizer->redact("HTTPS HEAD returned HTTP {$status}. ".$issue['evidence']);
+            $finding = Finding::firstOrNew([
+                'target_id' => $target->id,
+                'title' => $issue['title'],
+                'source' => self::FINDING_SOURCE,
+                'evidence' => $evidence,
+            ]);
+
+            if ($finding->exists) {
+                $findingIds[] = $finding->id;
+
+                continue;
+            }
+
             $advisory = $this->ai->draft(
                 $issue['title'],
                 $evidence,
@@ -105,16 +139,6 @@ class PassiveHttpAssessmentService
                 $target->host,
                 useGroq: false,
             );
-            $finding = Finding::firstOrNew([
-                'target_id' => $target->id,
-                'title' => $issue['title'],
-                'source' => 'Passive HTTP',
-                'evidence' => $evidence,
-            ]);
-
-            if ($finding->exists) {
-                continue;
-            }
 
             $finding->fill([
                 'status' => 'Needs Review',
@@ -128,16 +152,10 @@ class PassiveHttpAssessmentService
                 'remediation' => $advisory['remediation'] ?: $issue['remediation'],
             ]);
             $finding->save();
+            $findingIds[] = $finding->id;
         }
 
-        AssessmentSession::create([
-            'target_id' => $target->id,
-            'name' => self::SESSION_NAME,
-            'methodology' => "One HTTPS HEAD request to {$target->url} with certificate verification enabled. Redirects were disabled. Reviewed response security headers and available cookie attributes.",
-            'status' => 'Completed',
-            'category' => 'Security Configuration',
-            'evidence' => $scanEvidence,
-        ]);
+        return $findingIds;
     }
 
     private function resolvePublicAddress(string $host): string

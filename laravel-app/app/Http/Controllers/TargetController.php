@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Finding;
 use App\Models\Target;
 use App\Services\PassiveHttpAssessmentService;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -23,7 +24,18 @@ class TargetController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        return view('targets.index', compact('targets'));
+        $findingIds = $targets
+            ->flatMap(fn (Target $target): array => $target->sessions->first()?->scan_result['finding_ids'] ?? [])
+            ->unique()
+            ->all();
+        $scanFindings = Finding::query()
+            ->whereKey($findingIds)
+            ->where('source', PassiveHttpAssessmentService::FINDING_SOURCE)
+            ->orderBy('id')
+            ->get()
+            ->groupBy('target_id');
+
+        return view('targets.index', compact('targets', 'scanFindings'));
     }
 
     public function store(Request $request)

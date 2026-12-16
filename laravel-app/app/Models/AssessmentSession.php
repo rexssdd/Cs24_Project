@@ -6,7 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class AssessmentSession extends Model
 {
-    protected $fillable = ['target_id', 'name', 'methodology', 'status', 'category', 'evidence'];
+    protected $fillable = ['target_id', 'name', 'methodology', 'status', 'category', 'evidence', 'scan_result'];
+
+    protected function casts(): array
+    {
+        return ['scan_result' => 'array'];
+    }
 
     public function target()
     {

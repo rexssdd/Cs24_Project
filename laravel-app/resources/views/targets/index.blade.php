@@ -36,14 +36,6 @@
                         @endif
                     @endif
 
-                    @if($lastScan)
-                        <div class="scan-result">
-                            <strong>Latest completed scan</strong>
-                            <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time>
-                            <p>{{ $lastScan->evidence }}</p>
-                        </div>
-                    @endif
-
                     <div class="scan-actions">
                         @if($target->is_demo)
                             <p>Synthetic demonstration target</p>
@@ -61,6 +53,50 @@
                         @endif
                         <a class="button" href="{{ route('findings.index', ['target_id' => $target->id]) }}">View findings</a>
                     </div>
+
+                    @if($lastScan)
+                        @php($result = $lastScan->scan_result)
+                        <section class="scan-results" aria-label="Latest results for {{ $target->name }}">
+                            <p>Latest completed scan <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time></p>
+                            <div class="table-wrap">
+                                <table>
+                                    <caption>HTTPS connection results</caption>
+                                    <tbody>
+                                        @if($result)
+                                            <tr><th scope="row">Endpoint</th><td>{{ $result['url'] }}</td></tr>
+                                            <tr><th scope="row">Port</th><td>{{ $result['port'] }}/TCP</td></tr>
+                                            <tr><th scope="row">Response</th><td>HTTP {{ $result['http_status'] }}</td></tr>
+                                            <tr><th scope="row">TLS certificate</th><td>Verified</td></tr>
+                                        @else
+                                            <tr><th scope="row">Recorded result</th><td>{{ $lastScan->evidence }}</td></tr>
+                                        @endif
+                                    </tbody>
+                                </table>
+                            </div>
+                            @if($result)
+                                <p>{{ $result['cookie_outcome'] }}</p>
+                            @endif
+                            <div class="table-wrap">
+                                <table>
+                                    <caption>OWASP-aligned passive alerts</caption>
+                                    <thead>
+                                        <tr><th scope="col">Alert</th><th scope="col">Severity</th><th scope="col">Verification</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @forelse($scanFindings->get($target->id, []) as $finding)
+                                            <tr>
+                                                <td><a href="{{ route('findings.show', $finding) }}">{{ $finding->title }}</a></td>
+                                                <td><span class="badge severity-{{ strtolower($finding->severity) }}">{{ $finding->severity }}</span></td>
+                                                <td><span class="badge status-{{ Str::slug($finding->status) }}">{{ $finding->status }}</span></td>
+                                            </tr>
+                                        @empty
+                                            <tr><td colspan="3">{{ $result ? 'No passive alerts were found in this response.' : 'Run another scan to list its individual alerts here.' }}</td></tr>
+                                        @endforelse
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    @endif
 
                     <details class="scan-scope">
                         <summary>Scope details</summary>

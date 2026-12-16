@@ -543,26 +543,30 @@ textarea {
 }
 
 .scan-target-header p,
-.scan-result,
+.scan-results,
 .scan-scope,
 .scan-actions p {
     font-size: 14px;
 }
 
-.scan-result {
-    padding: 12px;
-    border-left: 3px solid #66aaa3;
-    border-radius: 4px;
-    background: #f0f7f7;
+.scan-results {
+    display: grid;
+    gap: 10px;
 }
 
-.scan-result time {
-    display: block;
+.scan-results p {
+    margin: 0;
     color: #475b6b;
-    margin-top: 3px;
 }
 
-.scan-result p,
+.scan-results caption {
+    padding: 8px 9px;
+    background: #eaf6f3;
+    color: var(--navy);
+    font-weight: 750;
+    text-align: left;
+}
+
 .scan-actions p {
     margin: 6px 0 0;
 }

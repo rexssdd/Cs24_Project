@@ -34,6 +34,6 @@ Set `DATABASE_URL` to the Supabase PostgreSQL connection URI, `APP_KEY` to a Lar
 
 To enable live advisory analysis on Render, set `GROQ_API_KEY` in the service's environment settings and redeploy.
 
-Open **Website scans & scope**, register the authorized public HTTPS URL, then select **Run website scan**. The app uses PHP cURL to send one certificate-verified HEAD request to the registered URL and port. It records the HTTP status, observation count, and whether the response set cookies. Review candidate findings under **View findings**. The check covers the sampled response headers and available cookie attributes. Redirects, private addresses, and excluded paths are blocked. The upload page has been retired. Historical findings remain available in findings and reports.
+After upgrading, run `php artisan migrate` to enable per-scan results. Open **Website scans & scope**, register the authorized public HTTPS URL, then select **Run website scan**. The app sends one certificate-verified HEAD request to the registered URL and port. It displays the response status in **HTTPS connection results** and observations from the sampled response in **OWASP-aligned passive alerts**. Open an alert to confirm or reject it and record the reason. **View findings** includes earlier observations. Redirects, private addresses, and excluded paths are blocked.
 
 For a synthetic rehearsal, run `php artisan db:seed` in a local demonstration database. Use only the real authorized target and collected assessment evidence for the final submission.

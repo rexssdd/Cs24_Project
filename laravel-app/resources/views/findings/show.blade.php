@@ -2,7 +2,12 @@
 @section('title', 'Finding Review')
 @section('heading', 'Finding review')
 @section('content')
-    <a class="back-link" href="{{ route('findings.index') }}">&#8592; Back to findings</a>
+    <div class="scan-actions">
+        <a class="back-link" href="{{ route('findings.index') }}">&#8592; Back to findings</a>
+        @if($finding->source === \App\Services\PassiveHttpAssessmentService::FINDING_SOURCE)
+            <a class="back-link" href="{{ route('targets.index') }}#target-{{ $finding->target_id }}">Back to website scan</a>
+        @endif
+    </div>
     <div class="grid-two detail-layout">
         <div class="finding-evidence-column">
             <article class="panel">

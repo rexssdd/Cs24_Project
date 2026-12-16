@@ -38,15 +38,18 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             'Strict-Transport-Security' => 'max-age=31536000',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
         ];
+        $alertHeaders = [
+            ...$secureHeaders,
+            'Content-Security-Policy' => 'script-src https://cdn.example/frame-ancestors',
+            'Strict-Transport-Security' => 'x-max-age=31536000',
+            'X-Frame-Options' => 'ALLOWALL',
+        ];
         Http::fake([
             'https://8.8.8.8:8443/' => Http::sequence()
                 ->push('', 204, $secureHeaders)
-                ->push('', 200, [
-                    ...$secureHeaders,
-                    'Content-Security-Policy' => 'script-src https://cdn.example/frame-ancestors',
-                    'Strict-Transport-Security' => 'x-max-age=31536000',
-                    'X-Frame-Options' => 'ALLOWALL',
-                ]),
+                ->push('', 200, $alertHeaders)
+                ->push('', 200, $alertHeaders)
+                ->push('', 204, $secureHeaders),
         ]);
         $target = Target::create([
             'name' => 'Authorized scan target',
@@ -67,19 +70,51 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $this->assertDatabaseEmpty('findings');
         $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination)->assertSessionHas('success');
 
-        Http::assertSentCount(2);
-        Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
-            && $request->url() === 'https://8.8.8.8:8443/');
-        $this->assertDatabaseCount('assessment_sessions', 2);
+        $findings = $target->findings()->where('source', 'Passive HTTP')->orderBy('id')->get();
         $this->assertSame([
             'Missing or ineffective HSTS header',
             'Missing clickjacking protection header',
-        ], $target->findings()->where('source', 'Passive HTTP')->where('status', 'Needs Review')->orderBy('id')->pluck('title')->all());
+        ], $findings->pluck('title')->all());
+        $hstsFinding = $findings[0];
+        $frameFinding = $findings[1];
+
         $this->get(route('targets.index'))->assertOk()
             ->assertSee('Latest completed scan')
-            ->assertSee('HTTPS responded on port 8443 with HTTP 200.')
+            ->assertSee('HTTPS connection results')
+            ->assertSee('OWASP-aligned passive alerts')
+            ->assertSee('8443/TCP')
+            ->assertSee('HTTP 200')
             ->assertSee('The response did not set cookies.')
-            ->assertDontSee('HTTPS responded on port 8443 with HTTP 204.');
+            ->assertSee(route('findings.show', $hstsFinding))
+            ->assertSee('Needs Review')
+            ->assertDontSee('HTTP 204');
+
+        $this->get(route('findings.show', $hstsFinding))
+            ->assertOk()
+            ->assertSee('Assessor verification')
+            ->assertSee($destination);
+        $this->put(route('findings.update', $hstsFinding), [
+            'status' => 'Confirmed', 'severity' => 'Low', 'justification' => 'Verified the header configuration.',
+        ])->assertRedirect(route('findings.show', $hstsFinding));
+        $this->put(route('findings.update', $frameFinding), [
+            'status' => 'Rejected', 'severity' => 'Low', 'justification' => 'Verified that the response cannot be framed.',
+        ])->assertRedirect(route('findings.show', $frameFinding));
+
+        $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination);
+        $this->get(route('targets.index'))->assertOk()->assertSee('Confirmed')->assertSee('Rejected');
+        $this->assertDatabaseCount('findings', 2);
+
+        $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination);
+        $this->get(route('targets.index'))->assertOk()
+            ->assertSee('HTTP 204')
+            ->assertSee('No passive alerts were found in this response.')
+            ->assertDontSee($hstsFinding->title)
+            ->assertDontSee($frameFinding->title);
+        $this->assertDatabaseCount('assessment_sessions', 4);
+        $this->assertDatabaseCount('verification_histories', 2);
+        Http::assertSentCount(4);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
+            && $request->url() === 'https://8.8.8.8:8443/');
     }
 
     public function test_unreachable_website_displays_an_error_without_recording_a_completed_scan(): void
