@@ -5,19 +5,24 @@ namespace App\Http\Controllers;
 use App\Models\Finding;
 use App\Models\Target;
 use App\Services\PassiveHttpAssessmentService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class TargetController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $scanRunId = $request->session()->get('scan_run_id');
         $targets = Target::query()
+            ->withCount('findings')
             ->with([
                 'sessions' => fn (HasMany $sessions): HasMany => $sessions
                     ->whereIn('name', [PassiveHttpAssessmentService::SESSION_NAME, PassiveHttpAssessmentService::LOCAL_SESSION_NAME])
                     ->where('status', 'Completed')
+                    ->when($scanRunId, fn (Builder $query): Builder => $query
+                        ->orderByRaw('CASE WHEN assessment_sessions.id = ? THEN 0 ELSE 1 END', [$scanRunId]))
                     ->latest()
                     ->orderByDesc('id')
                     ->limit(1),
@@ -32,17 +37,21 @@ class TargetController extends Controller
             ->get();
 
         $findingIds = $targets
-            ->flatMap(fn (Target $target): array => $target->sessions->first()?->scan_result['finding_ids'] ?? [])
+            ->flatMap(fn (Target $target): array => $target->sessions->first()?->alertIds() ?? [])
             ->unique()
             ->all();
-        $scanFindings = Finding::query()
+        $linkedFindings = Finding::query()
             ->whereKey($findingIds)
-            ->where('source', PassiveHttpAssessmentService::FINDING_SOURCE)
-            ->orderBy('id')
             ->get()
-            ->groupBy('target_id');
+            ->keyBy('id');
+        $scanFindings = $targets->mapWithKeys(function (Target $target) use ($linkedFindings): array {
+            $alerts = $linkedFindings->only($target->sessions->first()?->alertIds() ?? [])
+                ->where('target_id', $target->id);
 
-        return view('targets.index', compact('targets', 'scanFindings'));
+            return [$target->id => $alerts];
+        });
+
+        return view('targets.index', compact('targets', 'scanFindings', 'scanRunId'));
     }
 
     public function store(Request $request)

@@ -79,6 +79,15 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $destination = route('targets.index').'#target-'.$target->id;
         $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination);
         $this->assertDatabaseEmpty('findings');
+        $legacyAlert = $target->findings()->create([
+            'title' => 'Missing or ineffective HSTS header',
+            'affected_component' => $target->host,
+            'category' => 'Security Configuration',
+            'severity' => 'Low',
+            'status' => 'Needs Review',
+            'source' => PassiveHttpAssessmentService::FINDING_SOURCE,
+            'evidence' => 'HTTPS HEAD returned HTTP 200. The HTTPS response did not include a Strict-Transport-Security header with a positive max-age.',
+        ]);
         $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination)->assertSessionHas('success');
 
         $findings = $target->findings()->where('source', 'Passive HTTP')->orderBy('id')->get();
@@ -88,9 +97,9 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         ], $findings->pluck('title')->all());
         $hstsFinding = $findings[0];
         $frameFinding = $findings[1];
+        $this->assertTrue($hstsFinding->is($legacyAlert));
 
         $this->get(route('targets.index'))->assertOk()
-            ->assertSee('Latest completed scan')
             ->assertSee('HTTPS connection results')
             ->assertSee('OWASP-aligned passive alerts')
             ->assertSee('8443/TCP')
@@ -124,7 +133,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $this->assertDatabaseCount('assessment_sessions', 4);
         $this->assertDatabaseCount('verification_histories', 2);
         Http::assertSentCount(4);
-        Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
             && $request->url() === 'https://8.8.8.8:8443/');
     }
 
@@ -182,6 +191,8 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             ->assertSee('Missing Content-Security-Policy header');
         Http::assertSentCount(2);
         Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
+            && $request->url() === $targetUrl);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
             && $request->url() === $targetUrl);
     }
 
@@ -382,17 +393,75 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             'active' => true,
         ]);
 
-        $observations = app(PassiveHttpAssessmentService::class)->assess($target);
+        $run = app(PassiveHttpAssessmentService::class)->assess($target);
 
-        $this->assertGreaterThan(0, $observations);
+        $this->assertGreaterThan(0, count($run->alertIds()));
         $this->assertSame(1, $targetRequestCount);
-        Http::assertSent(fn (Request $request) => $request->method() === 'HEAD'
+        Http::assertSent(fn (Request $request) => $request->method() === 'GET'
             && $request->url() === 'https://8.8.8.8/');
         $this->assertDatabaseHas('assessment_sessions', [
             'target_id' => $target->id,
             'status' => 'Completed',
         ]);
         $this->assertSame('Needs Review', Finding::query()->value('status'));
+    }
+
+    public function test_scan_results_show_all_saved_alerts_from_the_completed_run_even_if_a_newer_run_is_empty(): void
+    {
+        $target = Target::create([
+            'name' => 'Authorized test target',
+            'url' => 'https://example.test/',
+            'host' => 'example.test',
+            'permitted_ports' => '443',
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'HTTPS response headers',
+            'active' => true,
+        ]);
+
+        $alerts = $target->findings()->createMany(array_map(static fn (int $number): array => [
+            'title' => "Recorded passive alert {$number}",
+            'affected_component' => 'Response headers',
+            'category' => 'Security Configuration',
+            'severity' => 'Low',
+            'status' => 'Needs Review',
+            'evidence' => 'Recorded header observation',
+            'source' => $number === 17 ? 'ZAP' : PassiveHttpAssessmentService::FINDING_SOURCE,
+        ], range(1, 17)));
+        $session = [
+            'name' => PassiveHttpAssessmentService::SESSION_NAME,
+            'methodology' => 'Reviewed one HTTPS response.',
+            'status' => 'Completed',
+            'scan_result' => [
+                'url' => $target->url,
+                'port' => 443,
+                'http_status' => 200,
+                'cookie_outcome' => 'The response did not set cookies.',
+                'finding_ids' => $alerts->modelKeys(),
+            ],
+        ];
+        $completedRun = $target->sessions()->create($session);
+        $session['scan_result']['finding_ids'] = [];
+        $target->sessions()->create($session);
+
+        $response = $this->withSession([
+            'assessor_authenticated' => true,
+            'scan_target_id' => $target->id,
+            'scan_run_id' => $completedRun->id,
+            'success' => 'Passive scan completed.',
+        ])->get(route('targets.index'))->assertOk()
+            ->assertSee('Scan just completed')
+            ->assertSee('17 saved for this run')
+            ->assertDontSee('No passive alerts were found in this response.');
+
+        foreach ($alerts as $alert) {
+            $response->assertSee($alert->title);
+        }
+
+        $this->withSession(['scan_run_id' => null])->get(route('targets.index'))->assertOk()
+            ->assertSee('0 saved for this run')
+            ->assertSee('View all alerts (17)')
+            ->assertSee('No passive alerts were found in this response.');
     }
 
     public function test_it_records_missing_cookie_attributes_without_storing_cookie_values(): void
@@ -434,7 +503,56 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             'Reviewed attributes on cookies set by the response.',
             $target->sessions()->sole()->evidence,
         );
-        Http::assertSent(fn (Request $request) => $request->method() === 'HEAD'
+        Http::assertSent(fn (Request $request) => $request->method() === 'GET'
+            && $request->url() === 'https://8.8.8.8/');
+    }
+
+    #[TestWith(['text/html; charset=UTF-8', 0, true])]
+    #[TestWith(['application/json', 0, false])]
+    #[TestWith(['text/html', 65_536, false])]
+    public function test_passive_get_reviews_only_a_bounded_html_sample(string $contentType, int $padding, bool $expectsHtmlAlerts): void
+    {
+        Http::preventStrayRequests();
+        $body = <<<'HTML'
+            <!doctype html>
+            <script src="http://outside.example/demo.js"></script>
+            <form method="GET" action="http://outside.example/login">
+                <input type="password" name="password" value="fixture-password">
+            </form>
+            HTML;
+        Http::fake([
+            'https://8.8.8.8/' => Http::response(str_repeat(' ', $padding).$body, 200, [
+                'Content-Type' => $contentType,
+                'Content-Security-Policy' => "frame-ancestors 'none'",
+                'X-Content-Type-Options' => 'nosniff',
+                'Strict-Transport-Security' => 'max-age=31536000',
+                'Referrer-Policy' => 'no-referrer',
+            ]),
+        ]);
+        $target = Target::create([
+            'name' => 'Authorized HTML demo',
+            'url' => 'https://8.8.8.8/',
+            'host' => '8.8.8.8',
+            'permitted_ports' => '443',
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Single public response',
+            'active' => true,
+        ]);
+
+        $run = app(PassiveHttpAssessmentService::class)->assess($target);
+
+        $this->assertSame($expectsHtmlAlerts ? [
+            'Password form defaults to GET',
+            'Password form targets plaintext HTTP',
+            'HTTPS page references active content over HTTP',
+        ] : [], $target->findings()->orderBy('id')->pluck('title')->all());
+        $this->assertCount($expectsHtmlAlerts ? 3 : 0, $run->alertIds());
+        $savedEvidence = $target->findings()->pluck('evidence')->implode(' ');
+        $this->assertStringNotContainsString('fixture-password', $savedEvidence);
+        $this->assertStringNotContainsString('outside.example', $savedEvidence);
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
             && $request->url() === 'https://8.8.8.8/');
     }
 

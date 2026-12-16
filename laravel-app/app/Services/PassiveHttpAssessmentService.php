@@ -5,8 +5,12 @@ namespace App\Services;
 use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
+use Dom\HTMLDocument;
 use GuzzleHttp\Handler\CurlHandler;
+use GuzzleHttp\Psr7\FnStream;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -20,12 +24,14 @@ class PassiveHttpAssessmentService
 
     public const FINDING_SOURCE = 'Passive HTTP';
 
+    private const PAGE_SAMPLE_BYTES = 65_536;
+
     public function __construct(
         private DataSanitizer $sanitizer,
         private AiAdvisoryService $ai,
     ) {}
 
-    public function assess(Target $target, bool $connectionOnly = false): int
+    public function assess(Target $target, bool $connectionOnly = false): AssessmentSession
     {
         if (! $target->hasRecordedAuthorization()) {
             throw new RuntimeException('An active target with recorded authorization and owner or instructor approval is required.');
@@ -61,9 +67,10 @@ class PassiveHttpAssessmentService
         $address = $isLocalDemo ? '127.0.0.1' : $this->resolvePublicAddress($host);
         $connectionHost = str_contains($address, ':') ? "[{$address}]" : $address;
         $protocol = strtoupper($scheme);
+        $method = $connectionOnly ? 'HEAD' : 'GET';
 
         try {
-            $response = Http::withOptions([
+            $client = Http::withOptions([
                 'allow_redirects' => false,
                 'verify' => true,
                 'proxy' => '',
@@ -74,17 +81,21 @@ class PassiveHttpAssessmentService
                 ->setHandler(new CurlHandler)
                 ->connectTimeout(3)
                 ->timeout(8)
-                ->withUserAgent('CoolMaster-Authorized-Passive-Assessment/1.0')
-                ->head($target->url);
+                ->withUserAgent('CoolMaster-Authorized-Passive-Assessment/1.0');
+            $response = $connectionOnly
+                ? $client->head($target->url)
+                : $client->withOptions(['sink' => $this->pageSampleSink()])->get($target->url);
         } catch (ConnectionException $exception) {
             throw new RuntimeException("Could not complete the {$protocol} request to the registered target.", previous: $exception);
         }
 
         $headers = array_change_key_case($response->headers(), CASE_LOWER);
         $cookies = $headers['set-cookie'] ?? [];
+        $pageReview = $connectionOnly ? null : $this->reviewHtml($response, $isHttps);
         $issues = $connectionOnly ? [] : [
             ...$this->headerIssues($headers, $isHttps),
             ...$this->cookieIssues($cookies, $isHttps),
+            ...$pageReview['issues'],
         ];
         $status = $response->status();
         $cookieOutcome = $cookies === []
@@ -92,15 +103,15 @@ class PassiveHttpAssessmentService
             : 'Reviewed attributes on cookies set by the response.';
         $evidence = "{$protocol} responded on port {$port} with HTTP {$status}.";
         if (! $connectionOnly) {
-            $evidence .= ' Candidate observations: '.count($issues).". {$cookieOutcome}";
+            $evidence .= ' Candidate observations: '.count($issues).". {$cookieOutcome} ".$pageReview['outcome'];
         }
 
-        $methodology = "One {$protocol} HEAD request to {$target->url}. Redirects were disabled.";
+        $methodology = "One {$protocol} {$method} request to {$target->url}. Redirects were disabled.";
         if ($isHttps) {
             $methodology .= ' TLS certificate verification was enabled.';
         }
         if (! $connectionOnly) {
-            $methodology .= ' Reviewed response security headers and available cookie attributes.';
+            $methodology .= ' Reviewed response security headers, available cookie attributes, and a bounded HTML sample when present.';
         }
 
         $session = [
@@ -118,6 +129,7 @@ class PassiveHttpAssessmentService
                 'port' => $port,
                 'http_status' => $status,
                 'cookie_outcome' => $connectionOnly ? null : $cookieOutcome,
+                'html_outcome' => $pageReview['outcome'] ?? null,
             ],
         ];
 
@@ -127,13 +139,12 @@ class PassiveHttpAssessmentService
 
         $reviews = $this->ai->reviewPassiveAlerts($issues, $protocol, $status);
 
-        DB::transaction(function () use ($target, $issues, $reviews, $status, $protocol, $session): void {
+        return DB::transaction(function () use ($target, $issues, $reviews, $status, $protocol, $session): AssessmentSession {
             Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
             $session['scan_result']['finding_ids'] = $this->recordFindings($target, $issues, $reviews, $status, $protocol);
-            $target->sessions()->create($session);
-        }, attempts: 3);
 
-        return count($issues);
+            return $target->sessions()->create($session);
+        }, attempts: 3);
     }
 
     /**
@@ -147,13 +158,17 @@ class PassiveHttpAssessmentService
 
         foreach ($issues as $index => $issue) {
             $advisory = $reviews[$index];
-            $evidence = $this->sanitizer->redact("{$protocol} HEAD returned HTTP {$status}. ".$issue['evidence']);
-            $finding = Finding::firstOrNew([
+            $evidence = $this->sanitizer->redact("{$protocol} GET returned HTTP {$status}. ".$issue['evidence']);
+            $legacyEvidence = $this->sanitizer->redact("{$protocol} HEAD returned HTTP {$status}. ".$issue['evidence']);
+            $identity = [
                 'target_id' => $target->id,
                 'title' => $issue['title'],
                 'source' => self::FINDING_SOURCE,
-                'evidence' => $evidence,
-            ]);
+            ];
+            $finding = Finding::query()->where($identity)
+                ->whereIn('evidence', [$evidence, $legacyEvidence])
+                ->latest('id')
+                ->first() ?? new Finding([...$identity, 'evidence' => $evidence]);
 
             if ($finding->exists) {
                 if ($advisory['provider'] === 'Groq' || ($finding->ai_advisory['provider'] ?? null) !== 'Groq') {
@@ -172,7 +187,7 @@ class PassiveHttpAssessmentService
                 'severity' => $issue['severity'],
                 'evidence' => $evidence,
                 'ai_interpretation' => $advisory['interpretation'],
-                'reproduction_notes' => "One {$protocol} HEAD request to the registered URL. Redirects were disabled.",
+                'reproduction_notes' => "One {$protocol} GET request to the registered URL. Redirects were disabled.",
                 'remediation' => $advisory['remediation'] ?: $issue['remediation'],
             ]);
             $finding->forceFill(['ai_advisory' => $advisory])->save();
@@ -180,6 +195,77 @@ class PassiveHttpAssessmentService
         }
 
         return $findingIds;
+    }
+
+    private function pageSampleSink(): FnStream
+    {
+        $buffer = Utils::streamFor('');
+
+        return FnStream::decorate($buffer, [
+            'write' => static function (string $chunk) use ($buffer): int {
+                $remaining = self::PAGE_SAMPLE_BYTES - $buffer->tell();
+                if ($remaining > 0) {
+                    $buffer->write(substr($chunk, 0, $remaining));
+                }
+
+                return strlen($chunk);
+            },
+        ]);
+    }
+
+    /** @return array{outcome: string, issues: list<array{title: string, severity: string, evidence: string, remediation: string}>} */
+    private function reviewHtml(Response $response, bool $isHttps): array
+    {
+        $mediaType = strtolower(trim(explode(';', $response->header('Content-Type'), 2)[0]));
+        if (! $response->successful() || $mediaType !== 'text/html') {
+            return ['outcome' => 'HTML checks require a successful text/html response.', 'issues' => []];
+        }
+
+        $body = $response->toPsrResponse()->getBody();
+        $body->rewind();
+        $sample = $body->read(self::PAGE_SAMPLE_BYTES);
+        if (trim($sample) === '') {
+            return ['outcome' => 'The response contained no HTML to review.', 'issues' => []];
+        }
+
+        $document = HTMLDocument::createFromString($sample, LIBXML_NOERROR);
+        $issues = [];
+
+        foreach ($document->querySelectorAll('form') as $form) {
+            if ($form->querySelector('input[type="password" i]:not([disabled]):not([form])') === null) {
+                continue;
+            }
+
+            $method = strtolower(trim($form->getAttribute('method') ?? ''));
+            if (in_array($method, ['', 'get'], true)) {
+                $issues['password_get'] = [
+                    'title' => 'Password form defaults to GET',
+                    'severity' => 'Medium',
+                    'evidence' => 'The sampled HTML contains a password form with GET or no explicit method. GET submissions can place form data in the URL.',
+                    'remediation' => 'Configure the password form to submit via POST over HTTPS and verify the server rejects credentials in URL parameters.',
+                ];
+            }
+
+            if ($isHttps && str_starts_with(strtolower(trim($form->getAttribute('action') ?? '')), 'http://')) {
+                $issues['password_http'] = [
+                    'title' => 'Password form targets plaintext HTTP',
+                    'severity' => 'Medium',
+                    'evidence' => 'An HTTPS page declares an HTTP action on a form that contains a password field.',
+                    'remediation' => 'Use an HTTPS form action and review server configuration to ensure credentials are handled over TLS.',
+                ];
+            }
+        }
+
+        if ($isHttps && $document->querySelector('script[src^="http://" i], iframe[src^="http://" i], link[rel~="stylesheet" i][href^="http://" i]') !== null) {
+            $issues[] = [
+                'title' => 'HTTPS page references active content over HTTP',
+                'severity' => 'Low',
+                'evidence' => 'The sampled HTML declares a script, stylesheet, or frame with a plaintext HTTP URL.',
+                'remediation' => 'Serve page dependencies over HTTPS and verify that the page loads without mixed-content warnings.',
+            ];
+        }
+
+        return ['outcome' => 'Reviewed up to the first 64 KiB of HTML without loading linked resources.', 'issues' => array_values($issues)];
     }
 
     private function resolvePublicAddress(string $host): string

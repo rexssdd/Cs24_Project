@@ -15,6 +15,12 @@ class AssessmentSession extends Model
         return ['scan_result' => 'array'];
     }
 
+    /** @return list<int> */
+    public function alertIds(): array
+    {
+        return $this->scan_result['finding_ids'] ?? [];
+    }
+
     public function target()
     {
         return $this->belongsTo(Target::class);

@@ -5,7 +5,7 @@
     <section class="scan-banner" aria-labelledby="scan-heading">
         <div>
             <h2 id="scan-heading">Scan a registered website</h2>
-            <p>Check the registered port or review the website’s response security headers and cookie attributes.</p>
+            <p>Check the registered port or review the page’s HTML, security headers, and cookie attributes.</p>
         </div>
         <button class="button primary" id="open-registration" type="button" aria-haspopup="dialog" aria-controls="register-target">Register a target</button>
     </section>
@@ -19,6 +19,8 @@
                     $lastConnection = $target->connectionChecks->first() ?? $lastScan;
                     $result = $lastScan?->scan_result;
                     $connection = $lastConnection?->scan_result;
+                    $visibleAlerts = $scanFindings->get($target->id, []);
+                    $savedAlertCount = count($lastScan?->alertIds() ?? []);
                 @endphp
                 <article class="scan-target" id="target-{{ $target->id }}">
                     <header class="scan-target-header">
@@ -56,13 +58,13 @@
                                 <input type="hidden" name="check" value="connection">
                                 <button class="button" type="submit">Run connection check</button>
                             </form>
-                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Checking headers and cookies…">
+                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Reviewing the registered page…">
                                 @csrf
                                 <input type="hidden" name="check" value="passive">
                                 <button class="button primary" type="submit">Run OWASP passive scan</button>
                             </form>
                         @endif
-                        <a class="button" href="{{ route('findings.index', ['target_id' => $target->id]) }}">View all alerts</a>
+                        <a class="button" href="{{ route('findings.index', ['target_id' => $target->id]) }}">View all alerts ({{ $target->findings_count }})</a>
                     </div>
 
                     @if($lastConnection)
@@ -90,31 +92,46 @@
                                 </table>
                             </div>
                             @if($lastScan)
-                                <p>Latest completed scan <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time></p>
+                                <p>{{ $lastScan->id === $scanRunId ? 'Scan just completed' : 'Latest completed scan' }} <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time></p>
                             @endif
                             @if($result)
                                 <p>{{ $result['cookie_outcome'] }}</p>
+                                @if(isset($result['html_outcome']))
+                                    <p>{{ $result['html_outcome'] }}</p>
+                                @endif
                             @endif
                             <div class="table-wrap">
                                 <table>
-                                    <caption>OWASP-aligned passive alerts</caption>
+                                    <caption>OWASP-aligned passive alerts · {{ count($visibleAlerts) }} saved for this run</caption>
                                     <thead>
                                         <tr><th scope="col">Alert</th><th scope="col">Severity</th><th scope="col">Review source</th><th scope="col">Verification</th></tr>
                                     </thead>
                                     <tbody>
-                                        @forelse($scanFindings->get($target->id, []) as $finding)
+                                        @forelse($visibleAlerts as $finding)
                                             <tr>
-                                                <td><a href="{{ route('findings.show', $finding) }}">{{ $finding->title }}</a></td>
+                                                <td><a href="{{ route('findings.show', $finding) }}">{{ $finding->title }}</a><br><small>{{ $finding->source }}</small></td>
                                                 <td><span class="badge severity-{{ strtolower($finding->severity) }}">{{ $finding->severity }}</span></td>
                                                 <td>{{ $finding->ai_advisory['provider'] ?? 'No saved review' }}</td>
                                                 <td><span class="badge status-{{ Str::slug($finding->status) }}">{{ $finding->status }}</span></td>
                                             </tr>
                                         @empty
-                                            <tr><td colspan="4">{{ $result ? 'No passive alerts were found in this response.' : 'Run the OWASP passive scan to list alerts here.' }}</td></tr>
+                                            <tr><td colspan="4">
+                                                @if($savedAlertCount > 0)
+                                                    This scan links to {{ $savedAlertCount }} alerts that are unavailable. Check the target’s saved alerts above.
+                                                @elseif($result)
+                                                    No passive alerts were found in this response.
+                                                @else
+                                                    Run the OWASP passive scan to list alerts here.
+                                                @endif
+                                            </td></tr>
                                         @endforelse
                                     </tbody>
                                 </table>
                             </div>
+                            @if(count($visibleAlerts) > 0 && $savedAlertCount > count($visibleAlerts))
+                                <p>Some saved alert links from this run are unavailable.</p>
+                            @endif
+                            <p>Each passive scan samples one response from the registered URL.</p>
                         </section>
                     @endif
 
