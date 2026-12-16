@@ -54,6 +54,7 @@ class AssessmentWorkflowTest extends TestCase
 
         $this->get(route('findings.show', $finding))
             ->assertOk()
+            ->assertDontSeeText('Draft excerpt from ZAP')
             ->assertSeeText('Suggested assessment category')
             ->assertSeeText('The response shows a missing header. Impact remains unverified.')
             ->assertSeeText('Review the header policy and apply it consistently.');
@@ -185,6 +186,14 @@ class AssessmentWorkflowTest extends TestCase
         $this->assertSame('https://lab.example/app/booking', $finding->affected_url);
         $this->assertStringContainsString('GET https://lab.example/app/booking', $finding->evidence);
         $this->assertStringNotContainsString('fixture', $finding->evidence);
+
+        $this->get(route('findings.show', $finding))
+            ->assertOk()
+            ->assertSeeText('Draft excerpt from ZAP')
+            ->assertSee('OWASP ZAP reported "Missing header" for GET /app/booking.')
+            ->assertDontSee('token=fixture')
+            ->assertDontSee('fixture-raw-body');
+
         Http::assertNothingSent();
     }
 

@@ -41,6 +41,9 @@
                         <label>Reviewed evidence excerpt
                             <textarea name="evidence_excerpt" rows="3" maxlength="2000" required aria-describedby="excerpt-help">{{ old('evidence_excerpt') }}</textarea>
                         </label>
+                        @if($zapExcerpt !== null)
+                            <div><button class="button" type="button" data-zap-excerpt="{{ $zapExcerpt }}">Draft excerpt from ZAP</button></div>
+                        @endif
                         <small id="excerpt-help">Describe the observed behavior or configuration. Use synthetic values and remove credentials, identifiers, and confidential details.</small>
                         <label class="check-label"><input type="checkbox" name="approved_excerpt" value="1" required> This excerpt is approved for the configured AI provider.</label>
                         <button class="button primary" type="submit">{{ $finding->ai_advisory ? 'Analyze a new excerpt' : 'Analyze evidence' }}</button>

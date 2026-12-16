@@ -1,6 +1,27 @@
 for (const form of document.querySelectorAll('[data-advisory-form]')) {
     const button = form.querySelector('button[type="submit"]');
     const label = button.textContent;
+    const draftButton = form.querySelector('[data-zap-excerpt]');
+
+    if (draftButton) {
+        const excerpt = form.elements.evidence_excerpt;
+        const approval = form.elements.approved_excerpt;
+
+        excerpt.addEventListener('input', () => {
+            approval.checked = false;
+        });
+
+        draftButton.addEventListener('click', () => {
+            if (excerpt.value.trim() && excerpt.value !== draftButton.dataset.zapExcerpt
+                && !window.confirm('Replace the current excerpt with the ZAP draft?')) {
+                return;
+            }
+
+            excerpt.value = draftButton.dataset.zapExcerpt;
+            approval.checked = false;
+            excerpt.focus();
+        });
+    }
 
     form.addEventListener('submit', () => {
         button.disabled = true;

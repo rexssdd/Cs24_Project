@@ -58,11 +58,20 @@ class FindingController extends Controller
         return redirect()->route('findings.show', $finding);
     }
 
-    public function show(Finding $finding)
+    public function show(Finding $finding, DataSanitizer $sanitizer)
     {
         $finding->load(['target', 'verificationHistories']);
 
-        return view('findings.show', compact('finding'));
+        $zapExcerpt = null;
+        if ($finding->source === 'ZAP' && $finding->target->hasRecordedAuthorization()) {
+            $path = parse_url($finding->affected_url ?? '', PHP_URL_PATH);
+            preg_match('~^Endpoint: ([A-Z]{3,10}) https?://~m', $finding->evidence ?? '', $matches);
+            $endpoint = $path ? trim(($matches[1] ?? '').' '.$path) : 'the recorded endpoint';
+            $title = $finding->title;
+            $zapExcerpt = $sanitizer->redact("OWASP ZAP reported \"{$title}\" for {$endpoint}. This is a scanner observation. The affected behavior and security impact require assessor verification.");
+        }
+
+        return view('findings.show', compact('finding', 'zapExcerpt'));
     }
 
     public function update(Request $request, Finding $finding, DataSanitizer $sanitizer)
