@@ -5,7 +5,7 @@
     <section class="scan-banner" aria-labelledby="scan-heading">
         <div>
             <h2 id="scan-heading">Scan a registered website</h2>
-            <p>Check the registered port or review the page’s HTML, security headers, and cookie attributes.</p>
+            <p>Check the registered endpoint, review its page response, or test explicitly permitted TCP ports.</p>
         </div>
         <button class="button primary" id="open-registration" type="button" aria-haspopup="dialog" aria-controls="register-target">Register a target</button>
     </section>
@@ -16,11 +16,16 @@
             @forelse($targets as $target)
                 @php
                     $lastScan = $target->sessions->first();
-                    $lastConnection = $target->connectionChecks->first() ?? $lastScan;
+                    $lastConnection = $target->connectionChecks->first();
                     $result = $lastScan?->scan_result;
                     $connection = $lastConnection?->scan_result;
+                    $lastPortCheck = $target->portChecks->first();
+                    $portCheckResult = $lastPortCheck?->scan_result;
                     $visibleAlerts = $scanFindings->get($target->id, []);
+                    $visiblePortAlerts = $portFindings->get($target->id, []);
                     $savedAlertCount = count($lastScan?->alertIds() ?? []);
+                    $scopeInputIsCurrent = (string) session('scan_target_id') === (string) $target->id;
+                    $scopeErrors = $errors->getBag('scopeUpdate');
                 @endphp
                 <article class="scan-target" id="target-{{ $target->id }}">
                     <header class="scan-target-header">
@@ -30,7 +35,7 @@
                         </div>
                         @if($target->is_demo)
                             <span class="badge">Demo</span>
-                        @elseif($lastConnection)
+                        @elseif($lastConnection || $lastScan || $lastPortCheck)
                             <span class="badge status-confirmed">Scan recorded</span>
                         @endif
                     </header>
@@ -63,53 +68,68 @@
                                 <input type="hidden" name="check" value="passive">
                                 <button class="button primary" type="submit">Run OWASP</button>
                             </form>
+                            <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Checking explicitly permitted TCP ports…">
+                                @csrf
+                                <input type="hidden" name="check" value="ports">
+                                <button class="button" type="submit">Run Nmap-style port check</button>
+                            </form>
                         @endif
                         <a class="button" href="{{ route('findings.index', ['target_id' => $target->id]) }}">View all alerts ({{ $target->findings_count }})</a>
                     </div>
 
-                    @if($lastConnection)
+                    @if($lastConnection || $lastScan)
                         <section class="scan-results" aria-label="Latest results for {{ $target->name }}">
-                            <p>Connection observed <time datetime="{{ $lastConnection->created_at->toAtomString() }}">{{ $lastConnection->created_at->format('M j, Y · H:i T') }}</time></p>
-                            <div class="table-wrap">
-                                <table>
-                                    <caption>{{ $connection && parse_url($connection['url'], PHP_URL_SCHEME) === 'http' ? 'HTTP' : 'HTTPS' }} connection results</caption>
-                                    <tbody>
-                                        @if($connection)
-                                            <tr><th scope="row">Endpoint</th><td>{{ $connection['url'] }}</td></tr>
-                                            <tr><th scope="row">Port</th><td>{{ $connection['port'] }}/TCP</td></tr>
-                                            <tr><th scope="row">Response</th><td>HTTP {{ $connection['http_status'] }} @if(isset($connection['http_version'])) (HTTP/{{ $connection['http_version'] }}) @endif</td></tr>
-                                            @if(isset($connection['method']))
-                                                <tr><th scope="row">Request method</th><td>{{ $connection['method'] }}</td></tr>
+                            @if($lastConnection)
+                                <p>Connection observed <time datetime="{{ $lastConnection->created_at->toAtomString() }}">{{ $lastConnection->created_at->format('M j, Y · H:i T') }}</time></p>
+                                <div class="table-wrap">
+                                    <table>
+                                        <caption>{{ $connection && parse_url($connection['url'], PHP_URL_SCHEME) === 'http' ? 'HTTP' : 'HTTPS' }} connection results</caption>
+                                        <tbody>
+                                            @if($connection)
+                                                <tr><th scope="row">Endpoint</th><td>{{ $connection['url'] }}</td></tr>
+                                                <tr><th scope="row">Port</th><td>{{ $connection['port'] }}/TCP</td></tr>
+                                                <tr><th scope="row">Response</th><td>HTTP {{ $connection['http_status'] }} @if(isset($connection['http_version'])) (HTTP/{{ $connection['http_version'] }}) @endif</td></tr>
+                                                @if(isset($connection['method']))
+                                                    <tr><th scope="row">Request method</th><td>{{ $connection['method'] }}</td></tr>
+                                                @endif
+                                                @if(isset($connection['first_byte_ms']))
+                                                    <tr><th scope="row">Time to first byte</th><td>{{ $connection['first_byte_ms'] }} ms</td></tr>
+                                                @endif
+                                                <tr><th scope="row">TLS certificate</th><td>{{ parse_url($connection['url'], PHP_URL_SCHEME) === 'https' ? 'Verified' : 'Plain HTTP' }}</td></tr>
+                                                @if($connection['redirect_received'] ?? false)
+                                                    <tr><th scope="row">Redirect</th><td>Received. The check stopped at the registered URL.</td></tr>
+                                                @endif
+                                            @else
+                                                <tr><th scope="row">Recorded result</th><td>{{ $lastConnection->evidence }}</td></tr>
                                             @endif
-                                            @if(isset($connection['first_byte_ms']))
-                                                <tr><th scope="row">Time to first byte</th><td>{{ $connection['first_byte_ms'] }} ms</td></tr>
+                                            @if(isset($connection['connection_advisory']))
+                                                <tr>
+                                                    <th scope="row">Connection interpretation</th>
+                                                    <td>{{ $connection['connection_advisory']['interpretation'] }} <span class="badge">{{ $connection['connection_advisory']['provider'] }}</span></td>
+                                                </tr>
                                             @endif
-                                            <tr><th scope="row">TLS certificate</th><td>{{ parse_url($connection['url'], PHP_URL_SCHEME) === 'https' ? 'Verified' : 'Plain HTTP' }}</td></tr>
-                                            @if($connection['redirect_received'] ?? false)
-                                                <tr><th scope="row">Redirect</th><td>Received. The check stopped at the registered URL.</td></tr>
-                                            @endif
-                                        @else
-                                            <tr><th scope="row">Recorded result</th><td>{{ $lastConnection->evidence }}</td></tr>
-                                        @endif
-                                        @if(isset($connection['connection_advisory']))
-                                            <tr>
-                                                <th scope="row">Connection interpretation</th>
-                                                <td>{{ $connection['connection_advisory']['interpretation'] }} <span class="badge">{{ $connection['connection_advisory']['provider'] }}</span></td>
-                                            </tr>
-                                        @endif
-                                    </tbody>
-                                </table>
-                            </div>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            @endif
                             @if($lastScan)
                                 <p>{{ $lastScan->id === $scanRunId ? 'Scan just completed' : 'Latest completed scan' }} <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time></p>
                             @endif
                             @if($result)
                                 @if(isset($result['method']))
-                                    <p>Passive scan response {{ $result['method'] }} · HTTP {{ $result['http_status'] }}
-                                        @if($result['redirect_received'] ?? false)
-                                            · Redirect received
-                                        @endif
-                                    </p>
+                                    <div class="table-wrap">
+                                        <table>
+                                            <caption>{{ parse_url($result['url'], PHP_URL_SCHEME) === 'http' ? 'HTTP' : 'HTTPS' }} passive scan results</caption>
+                                            <tbody>
+                                                <tr><th scope="row">Endpoint</th><td>{{ $result['url'] }}</td></tr>
+                                                <tr><th scope="row">Port</th><td>{{ $result['port'] }}/TCP</td></tr>
+                                                <tr><th scope="row">Response</th><td>{{ $result['method'] }} · HTTP {{ $result['http_status'] }} @if(isset($result['http_version'])) (HTTP/{{ $result['http_version'] }}) @endif</td></tr>
+                                                @if($result['redirect_received'] ?? false)
+                                                    <tr><th scope="row">Redirect</th><td>Received. The scan stopped at the registered URL.</td></tr>
+                                                @endif
+                                            </tbody>
+                                        </table>
+                                    </div>
                                 @endif
                                 <p>{{ $result['cookie_outcome'] }}</p>
                                 @if(isset($result['html_outcome']))
@@ -147,11 +167,46 @@
                             @if(count($visibleAlerts) > 0 && $savedAlertCount > count($visibleAlerts))
                                 <p>Some saved alert links from this run are unavailable.</p>
                             @endif
-                            <p>Each passive scan samples one response from the registered URL.</p>
+                            @if($lastScan)
+                                <p>Each passive scan samples one response from the registered URL.</p>
+                            @endif
                         </section>
                     @endif
 
-                    <details class="scan-scope">
+                    @if($lastPortCheck)
+                        <section class="scan-results" aria-label="Approved port check for {{ $target->name }}">
+                            <p>Approved-port check completed <time datetime="{{ $lastPortCheck->created_at->toAtomString() }}">{{ $lastPortCheck->created_at->format('M j, Y · H:i T') }}</time></p>
+                            <p>{{ $lastPortCheck->evidence }} Only the registered, explicitly permitted ports were checked. This is a bounded TCP connect check, not a full Nmap scan.</p>
+                            <div class="table-wrap">
+                                <table>
+                                    <caption>Permitted TCP port observations</caption>
+                                    <thead><tr><th scope="col">Port</th><th scope="col">State</th><th scope="col">Service hint</th><th scope="col">Elapsed</th></tr></thead>
+                                    <tbody>
+                                        @foreach($portCheckResult['ports'] ?? [] as $portResult)
+                                            <tr>
+                                                <td>{{ $portResult['port'] }}/TCP</td>
+                                                <td>{{ ucfirst($portResult['state']) }}</td>
+                                                <td>{{ $portResult['service_hint'] ?? 'Not identified' }}</td>
+                                                <td>{{ $portResult['elapsed_ms'] }} ms</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                            @if(count($visiblePortAlerts) > 0)
+                                <h4>Potential sensitive-service exposure · {{ count($visiblePortAlerts) }} for this run</h4>
+                                <ul>
+                                    @foreach($visiblePortAlerts as $finding)
+                                        <li><a href="{{ route('findings.show', $finding) }}">{{ $finding->title }}</a> — {{ $finding->severity }}, {{ $finding->status }}</li>
+                                    @endforeach
+                                </ul>
+                            @else
+                                <p>No sensitive service ports were observed open among the explicitly permitted ports.</p>
+                            @endif
+                        </section>
+                    @endif
+
+                    <details class="scan-scope" @if($scopeInputIsCurrent && $scopeErrors->any()) open @endif>
                         <summary>Scope details</summary>
                         <dl>
                             <dt>Permitted ports</dt><dd>{{ $target->permitted_ports ?: 'None' }}</dd>
@@ -163,6 +218,32 @@
                                 <dt>Notes</dt><dd>{{ $target->assessment_notes }}</dd>
                             @endif
                         </dl>
+                        @if(! $target->is_demo)
+                            @if($scopeInputIsCurrent && $scopeErrors->any())
+                                <div class="alert error" role="alert">
+                                    <ul>
+                                        @foreach($scopeErrors->all() as $message)
+                                            <li>{{ $message }}</li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            @endif
+                            <form method="post" action="{{ route('targets.scope', $target) }}">
+                                @csrf
+                                <h3>Update approved scan scope</h3>
+                                <p>Only add ports covered by your written authorization. Updating the list requires current authorization and owner-approval references.</p>
+                                <label>Permitted TCP ports
+                                    <input name="permitted_ports" value="{{ $scopeInputIsCurrent ? old('permitted_ports', $target->permitted_ports) : $target->permitted_ports }}" required>
+                                </label>
+                                <label>Authorization reference
+                                    <input name="authorization_ref" value="{{ $scopeInputIsCurrent ? old('authorization_ref', $target->authorization_ref) : $target->authorization_ref }}" required>
+                                </label>
+                                <label>Owner or instructor approval
+                                    <input name="owner_approval_ref" value="{{ $scopeInputIsCurrent ? old('owner_approval_ref', $target->owner_approval_ref) : $target->owner_approval_ref }}" required>
+                                </label>
+                                <button class="button" type="submit">Update approved scope</button>
+                            </form>
+                        @endif
                     </details>
                 </article>
             @empty
@@ -203,7 +284,7 @@
             @endif
             <label>Authorized URL<input name="url" type="url" value="{{ old('url') }}" placeholder="https://example.com/" required></label>
             <label>Permitted ports<input name="permitted_ports" value="{{ old('permitted_ports') }}" placeholder="443" aria-describedby="port-help"></label>
-            <small id="port-help">Leave blank to use the URL’s port.</small>
+            <small id="port-help">Leave blank to use the URL’s port. The approved-port check tests only this list (maximum 16 ports); list only ports covered by your authorization.</small>
             <label>Authorization reference<input name="authorization_ref" value="{{ old('authorization_ref') }}" required></label>
             <label>Owner or instructor approval<input name="owner_approval_ref" value="{{ old('owner_approval_ref') }}" required></label>
             <label>Approved modules<textarea name="module_boundaries" rows="3" required>{{ old('module_boundaries') }}</textarea></label>

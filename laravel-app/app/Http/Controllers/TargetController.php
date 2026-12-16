@@ -31,6 +31,11 @@ class TargetController extends Controller
                     ->latest()
                     ->orderByDesc('id')
                     ->limit(1),
+                'portChecks' => fn (HasMany $sessions): HasMany => $sessions
+                    ->where('status', 'Completed')
+                    ->latest()
+                    ->orderByDesc('id')
+                    ->limit(1),
             ])
             ->latest()
             ->orderByDesc('id')
@@ -50,8 +55,22 @@ class TargetController extends Controller
 
             return [$target->id => $alerts];
         });
+        $portFindingIds = $targets
+            ->flatMap(fn (Target $target): array => $target->portChecks->first()?->alertIds() ?? [])
+            ->unique()
+            ->all();
+        $linkedPortFindings = Finding::query()
+            ->whereKey($portFindingIds)
+            ->get()
+            ->keyBy('id');
+        $portFindings = $targets->mapWithKeys(function (Target $target) use ($linkedPortFindings): array {
+            $alerts = $linkedPortFindings->only($target->portChecks->first()?->alertIds() ?? [])
+                ->where('target_id', $target->id);
 
-        return view('targets.index', compact('targets', 'scanFindings', 'scanRunId'));
+            return [$target->id => $alerts];
+        });
+
+        return view('targets.index', compact('targets', 'scanFindings', 'portFindings', 'scanRunId'));
     }
 
     public function store(Request $request)
@@ -75,8 +94,8 @@ class TargetController extends Controller
         $defaultPort = $parsed['port'] ?? ($parsed['scheme'] === 'https' ? 443 : 80);
         $ports = array_unique(array_map('intval', explode(',', $validated['permitted_ports'] ?? (string) $defaultPort)));
         $portList = implode(', ', $ports);
-        if (min($ports) < 1 || max($ports) > 65535 || ! in_array($defaultPort, $ports, true) || strlen($portList) > 255) {
-            return back()->withErrors(['permitted_ports' => 'Ports must be 1 to 65535 and include the registered URL port.'], 'targetRegistration')->withInput();
+        if (min($ports) < 1 || max($ports) > 65535 || ! in_array($defaultPort, $ports, true) || count($ports) > 16 || strlen($portList) > 255) {
+            return back()->withErrors(['permitted_ports' => 'List 1 to 16 ports from 1 to 65535, including the registered URL port.'], 'targetRegistration')->withInput();
         }
         Target::create([
             ...$validated,
@@ -86,5 +105,35 @@ class TargetController extends Controller
         ]);
 
         return redirect()->route('targets.index')->with('success', 'Authorized target registered.');
+    }
+
+    public function updateScope(Request $request, Target $target)
+    {
+        $request->session()->flash('scan_target_id', $target->id);
+        $validated = $request->validateWithBag('scopeUpdate', [
+            'permitted_ports' => ['required', 'string', 'max:255', 'regex:/^\d{1,5}(?:\s*,\s*\d{1,5})*$/'],
+            'authorization_ref' => 'required|string|max:255',
+            'owner_approval_ref' => 'required|string|max:255',
+        ]);
+
+        $parts = parse_url($target->url);
+        $defaultPort = $parts['port'] ?? (($parts['scheme'] ?? '') === 'https' ? 443 : 80);
+        $ports = array_values(array_unique(array_map('intval', explode(',', $validated['permitted_ports']))));
+        if (min($ports) < 1 || max($ports) > 65535 || ! in_array($defaultPort, $ports, true) || count($ports) > 16) {
+            return redirect()->to(route('targets.index').'#target-'.$target->id)
+                ->withErrors(['permitted_ports' => 'List 1 to 16 ports from 1 to 65535, including the registered URL port.'], 'scopeUpdate')
+                ->withInput()
+                ->with('scan_target_id', $target->id);
+        }
+
+        $target->forceFill([
+            'permitted_ports' => implode(', ', $ports),
+            'authorization_ref' => $validated['authorization_ref'],
+            'owner_approval_ref' => $validated['owner_approval_ref'],
+        ])->save();
+
+        return redirect()->to(route('targets.index').'#target-'.$target->id)
+            ->with('scan_target_id', $target->id)
+            ->with('success', 'Authorized scan scope updated.');
     }
 }

@@ -70,7 +70,7 @@ class ScopeAndVerificationFeatureTest extends TestCase
         $this->withCookie($sessionCookie, $response->getCookie($sessionCookie)->getValue())
             ->get($page)->assertOk()
             ->assertSee('data-open-on-load')
-            ->assertSee('Ports must be 1 to 65535 and include the registered URL port.')
+            ->assertSee('List 1 to 16 ports from 1 to 65535, including the registered URL port.')
             ->assertSee('value="Demo target with an invalid port"', false);
         $this->assertDatabaseEmpty('targets');
     }

@@ -23,13 +23,38 @@ class PassiveHttpAssessmentService
 
     public const LOCAL_SESSION_NAME = 'Passive HTTP demo check';
 
+    public const PORT_FINDING_SOURCE = 'Approved TCP port check';
+
     public const FINDING_SOURCE = 'Passive HTTP';
 
     private const PAGE_SAMPLE_BYTES = 65_536;
 
+    private const PORT_CHECK_LIMIT = 16;
+
+    private const SENSITIVE_PORTS = [
+        21 => ['FTP', 'Medium'],
+        22 => ['SSH', 'Medium'],
+        23 => ['Telnet', 'High'],
+        25 => ['SMTP', 'Medium'],
+        110 => ['POP3', 'Medium'],
+        143 => ['IMAP', 'Medium'],
+        445 => ['SMB', 'High'],
+        1433 => ['Microsoft SQL Server', 'High'],
+        1521 => ['Oracle Database', 'High'],
+        2375 => ['Docker API', 'High'],
+        3306 => ['MySQL', 'High'],
+        3389 => ['Remote Desktop', 'High'],
+        5432 => ['PostgreSQL', 'High'],
+        5900 => ['VNC', 'High'],
+        6379 => ['Redis', 'High'],
+        9200 => ['Elasticsearch', 'High'],
+        27017 => ['MongoDB', 'High'],
+    ];
+
     public function __construct(
         private DataSanitizer $sanitizer,
         private AiAdvisoryService $ai,
+        private TcpPortProbe $portProbe,
     ) {}
 
     public function assess(Target $target, bool $connectionOnly = false, ?string $pagePath = null): AssessmentSession
@@ -165,6 +190,91 @@ class PassiveHttpAssessmentService
         }, attempts: 3);
     }
 
+    public function checkApprovedPorts(Target $target): AssessmentSession
+    {
+        if (! $target->hasRecordedAuthorization()) {
+            throw new RuntimeException('An active target with recorded authorization and owner or instructor approval is required.');
+        }
+
+        $parts = parse_url($target->url);
+        $urlHost = $parts['host'] ?? '';
+        $host = strtolower(rtrim(trim($urlHost, '[]'), '.'));
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $isHttps = $scheme === 'https';
+        $isLocalDemo = $target->isLocalHttpDemo();
+
+        if ((! $isHttps && ! $isLocalDemo)
+            || $host === ''
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || isset($parts['query'])
+            || isset($parts['fragment'])
+            || ! $target->matchesHost($urlHost)
+            || $target->is_demo
+            || ! $target->permitsUrl($target->url)) {
+            throw new RuntimeException('This target is not eligible for an approved-port check.');
+        }
+
+        $ports = array_values(array_unique(array_map(
+            'intval',
+            preg_split('/\s*,\s*/', trim((string) $target->permitted_ports)) ?: [],
+        )));
+        if ($ports === [] || count($ports) > self::PORT_CHECK_LIMIT) {
+            throw new RuntimeException('The approved-port check requires 1 to 16 explicitly permitted ports.');
+        }
+
+        $address = $isLocalDemo ? '127.0.0.1' : $this->resolvePublicAddress($host);
+        $results = [];
+        $issues = [];
+
+        foreach ($ports as $port) {
+            if ($port < 1 || $port > 65535 || ! $target->permitsPort($port)) {
+                throw new RuntimeException('The approved-port list contains an invalid or unpermitted port.');
+            }
+
+            $probe = $this->portProbe->check($address, $port);
+            $service = self::SENSITIVE_PORTS[$port][0] ?? null;
+            $results[] = [
+                'port' => $port,
+                'protocol' => 'TCP',
+                'state' => $probe['state'],
+                'elapsed_ms' => $probe['elapsed_ms'],
+                'service_hint' => $service,
+            ];
+
+            if ($probe['state'] === 'open' && $service !== null) {
+                $issues[] = [
+                    'port' => $port,
+                    'service' => $service,
+                    'severity' => self::SENSITIVE_PORTS[$port][1],
+                ];
+            }
+        }
+
+        $openCount = count(array_filter($results, static fn (array $result): bool => $result['state'] === 'open'));
+        $methodology = 'One TCP connect attempt per explicitly permitted port (maximum 16). No port ranges, service fingerprinting, or exploit probes were used.';
+        $evidence = "Checked {$address} on ".count($ports).' explicitly permitted TCP ports; '.$openCount.' accepted a connection.';
+        $session = [
+            'name' => AssessmentSession::PORT_CHECK_NAME,
+            'methodology' => $methodology,
+            'status' => 'Completed',
+            'category' => 'Security Configuration',
+            'evidence' => $evidence,
+            'scan_result' => [
+                'host' => $host,
+                'ports' => $results,
+                'finding_ids' => [],
+            ],
+        ];
+
+        return DB::transaction(function () use ($target, $issues, $session): AssessmentSession {
+            Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
+            $session['scan_result']['finding_ids'] = $this->recordPortFindings($target, $issues);
+
+            return $target->sessions()->create($session);
+        }, attempts: 3);
+    }
+
     /**
      * @param  list<array{title: string, severity: string, evidence: string, remediation: string}>  $issues
      * @param  list<array{interpretation: string, remediation: string, validation: string, severity: string, provider: string}>  $reviews
@@ -182,12 +292,12 @@ class PassiveHttpAssessmentService
                 'target_id' => $target->id,
                 'title' => $issue['title'],
                 'source' => self::FINDING_SOURCE,
-                'affected_url' => $url,
             ];
             $finding = Finding::query()->where($identity)
+                ->where(fn ($query) => $query->where('affected_url', $url)->orWhereNull('affected_url'))
                 ->whereIn('evidence', [$evidence, $legacyEvidence])
                 ->latest('id')
-                ->first() ?? new Finding([...$identity, 'evidence' => $evidence]);
+                ->first() ?? new Finding([...$identity, 'affected_url' => $url, 'evidence' => $evidence]);
 
             if ($finding->exists) {
                 if ($advisory['provider'] === 'Groq' || ($finding->ai_advisory['provider'] ?? null) !== 'Groq') {
@@ -209,6 +319,39 @@ class PassiveHttpAssessmentService
                 'remediation' => $advisory['remediation'] ?: $issue['remediation'],
             ]);
             $finding->forceFill(['ai_advisory' => $advisory])->save();
+            $findingIds[] = $finding->id;
+        }
+
+        return $findingIds;
+    }
+
+    /** @param list<array{port: int, service: string, severity: string}> $issues
+     *  @return list<int>
+     */
+    private function recordPortFindings(Target $target, array $issues): array
+    {
+        $findingIds = [];
+
+        foreach ($issues as $issue) {
+            $title = "Potentially exposed {$issue['service']} service";
+            $evidence = "A TCP connection to {$target->host}:{$issue['port']} succeeded from the hosted assessment service. The service identity and access controls were not verified; this is an exposure candidate, not confirmation of a vulnerability.";
+            $finding = Finding::query()->firstOrCreate(
+                [
+                    'target_id' => $target->id,
+                    'title' => $title,
+                    'source' => self::PORT_FINDING_SOURCE,
+                    'evidence' => $evidence,
+                ],
+                [
+                    'affected_component' => "{$target->host}:{$issue['port']}/TCP",
+                    'category' => 'Security Configuration',
+                    'severity' => $issue['severity'],
+                    'status' => 'Needs Review',
+                    'ai_interpretation' => 'A sensitive TCP port accepted a connection, but this check did not identify the service or test its authentication.',
+                    'reproduction_notes' => 'One TCP connect attempt to an explicitly permitted port; no service fingerprinting or protocol requests.',
+                    'remediation' => 'Verify that the service is required and restrict access using the host firewall or network access controls.',
+                ],
+            );
             $findingIds[] = $finding->id;
         }
 

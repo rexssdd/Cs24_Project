@@ -35,6 +35,9 @@ Route::post('/logout', function (Request $request) {
 Route::middleware('assessor.password')->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::resource('targets', TargetController::class)->only(['index', 'store']);
+    Route::post('targets/{target}/scope', [TargetController::class, 'updateScope'])
+        ->middleware('throttle:5,1')
+        ->name('targets.scope');
     Route::post('targets/{target}/passive-assessment', [PassiveAssessmentController::class, 'store'])
         ->middleware('throttle:5,1')
         ->name('targets.passive-assessment');

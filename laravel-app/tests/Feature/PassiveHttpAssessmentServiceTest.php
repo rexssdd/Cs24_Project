@@ -6,6 +6,7 @@ use App\Models\AssessmentSession;
 use App\Models\Finding;
 use App\Models\Target;
 use App\Services\PassiveHttpAssessmentService;
+use App\Services\TcpPortProbe;
 use Closure;
 use GuzzleHttp\Handler\CurlFactory;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -103,7 +104,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $this->assertTrue($hstsFinding->is($legacyAlert));
 
         $this->get(route('targets.index'))->assertOk()
-            ->assertSee('HTTPS connection results')
+            ->assertSee('HTTPS passive scan results')
             ->assertSee('OWASP-aligned passive alerts')
             ->assertSee('8443/TCP')
             ->assertSee('HTTP 200')
@@ -332,6 +333,142 @@ class PassiveHttpAssessmentServiceTest extends TestCase
                 'tls_certificate_verified' => true,
                 'redirects_followed' => false,
             ]);
+    }
+
+    public function test_owasp_results_are_visible_without_a_prior_connection_check(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://8.8.8.8/' => Http::response('', 200, [
+                'X-Content-Type-Options' => 'nosniff',
+                'Strict-Transport-Security' => 'max-age=31536000',
+            ]),
+        ]);
+        $target = Target::create([
+            'name' => 'OWASP-only target',
+            'url' => 'https://8.8.8.8/',
+            'host' => '8.8.8.8',
+            'permitted_ports' => '443',
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Public page response',
+            'active' => true,
+        ]);
+
+        $this->withSession(['assessor_authenticated' => true])
+            ->post(route('targets.passive-assessment', $target), ['check' => 'passive'])
+            ->assertRedirect(route('targets.index').'#target-'.$target->id);
+
+        $this->assertDatabaseMissing('assessment_sessions', [
+            'target_id' => $target->id,
+            'name' => AssessmentSession::CONNECTION_CHECK_NAME,
+        ]);
+        $this->get(route('targets.index'))->assertOk()
+            ->assertSee('OWASP-aligned passive alerts')
+            ->assertDontSee('Connection observed')
+            ->assertSee('Missing Content-Security-Policy header');
+    }
+
+    public function test_approved_port_check_probes_only_permitted_ports_and_saves_sensitive_open_ports_as_findings(): void
+    {
+        $probe = \Mockery::mock(TcpPortProbe::class);
+        $probe->shouldReceive('check')->once()->with('8.8.8.8', 443)
+            ->andReturn(['state' => 'open', 'elapsed_ms' => 12]);
+        $probe->shouldReceive('check')->once()->with('8.8.8.8', 3306)
+            ->andReturn(['state' => 'open', 'elapsed_ms' => 18]);
+        $probe->shouldReceive('check')->once()->with('8.8.8.8', 6379)
+            ->andReturn(['state' => 'closed', 'elapsed_ms' => 2]);
+        $this->app->instance(TcpPortProbe::class, $probe);
+        $target = Target::create([
+            'name' => 'Authorized port-check target',
+            'url' => 'https://8.8.8.8/',
+            'host' => '8.8.8.8',
+            'permitted_ports' => '443',
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Explicitly approved TCP ports',
+            'active' => true,
+        ]);
+
+        $destination = route('targets.index').'#target-'.$target->id;
+        $this->withSession(['assessor_authenticated' => true])
+            ->post(route('targets.scope', $target), [
+                'permitted_ports' => '443, 3306, 6379',
+                'authorization_ref' => 'UPDATED-TEST-AUTHORIZATION',
+                'owner_approval_ref' => 'UPDATED-TEST-OWNER-APPROVAL',
+            ])->assertRedirect($destination)
+            ->assertSessionHas('success', 'Authorized scan scope updated.');
+        $this->assertDatabaseHas('targets', [
+            'id' => $target->id,
+            'permitted_ports' => '443, 3306, 6379',
+            'authorization_ref' => 'UPDATED-TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'UPDATED-TEST-OWNER-APPROVAL',
+        ]);
+
+        $this->post(route('targets.passive-assessment', $target), ['check' => 'ports'])
+            ->assertRedirect($destination)
+            ->assertSessionHas('success', 'Approved-port check completed.');
+
+        $run = $target->portChecks()->sole();
+        $this->assertSame(['open', 'open', 'closed'], array_column($run->scan_result['ports'], 'state'));
+        $this->assertCount(1, $run->alertIds());
+        $this->assertDatabaseHas('findings', [
+            'id' => $run->alertIds()[0],
+            'title' => 'Potentially exposed MySQL service',
+            'severity' => 'High',
+            'status' => 'Needs Review',
+            'source' => PassiveHttpAssessmentService::PORT_FINDING_SOURCE,
+        ]);
+        $this->get(route('targets.index'))->assertOk()
+            ->assertSee('Potentially exposed MySQL service')
+            ->assertSee('This is a bounded TCP connect check, not a full Nmap scan.');
+    }
+
+    public function test_approved_port_check_rejects_more_than_sixteen_ports_before_probing(): void
+    {
+        $probe = \Mockery::mock(TcpPortProbe::class);
+        $probe->shouldNotReceive('check');
+        $this->app->instance(TcpPortProbe::class, $probe);
+        $ports = implode(', ', range(443, 459));
+        $target = Target::create([
+            'name' => 'Oversized port-check target',
+            'url' => 'https://8.8.8.8/',
+            'host' => '8.8.8.8',
+            'permitted_ports' => $ports,
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Explicitly approved TCP ports',
+            'active' => true,
+        ]);
+
+        $this->withSession(['assessor_authenticated' => true])
+            ->post(route('targets.passive-assessment', $target), ['check' => 'ports'])
+            ->assertSessionHasErrors(['assessment' => 'The approved-port check requires 1 to 16 explicitly permitted ports.']);
+        $this->assertDatabaseEmpty('assessment_sessions');
+        $this->assertDatabaseEmpty('findings');
+    }
+
+    public function test_approved_port_check_rejects_private_network_targets_before_probing(): void
+    {
+        $probe = \Mockery::mock(TcpPortProbe::class);
+        $probe->shouldNotReceive('check');
+        $this->app->instance(TcpPortProbe::class, $probe);
+        $target = Target::create([
+            'name' => 'Private port-check target',
+            'url' => 'https://127.0.0.1/',
+            'host' => '127.0.0.1',
+            'permitted_ports' => '443, 3306',
+            'authorization_ref' => 'TEST-AUTHORIZATION',
+            'owner_approval_ref' => 'TEST-OWNER-APPROVAL',
+            'module_boundaries' => 'Explicitly approved TCP ports',
+            'active' => true,
+        ]);
+
+        $this->withSession(['assessor_authenticated' => true])
+            ->post(route('targets.passive-assessment', $target), ['check' => 'ports'])
+            ->assertSessionHasErrors(['assessment' => 'Private, reserved, and local network targets are not reachable by this hosted passive checker.']);
+        $this->assertDatabaseEmpty('assessment_sessions');
+        $this->assertDatabaseEmpty('findings');
     }
 
     #[TestWith(['production', '127.0.0.1', 8000])]

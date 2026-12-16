@@ -9,6 +9,11 @@ class Target extends Model
 {
     public const LOCAL_DEMO_PORTS = [3000, 5000, 5173, 8000, 8080];
 
+    public function portChecks(): HasMany
+    {
+        return $this->sessions()->where('name', AssessmentSession::PORT_CHECK_NAME);
+    }
+
     protected $fillable = [
         'name', 'url', 'host', 'permitted_ports', 'authorization_ref',
         'owner_approval_ref', 'module_boundaries', 'scope_exclusions',
