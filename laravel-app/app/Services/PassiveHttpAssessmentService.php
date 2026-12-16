@@ -8,6 +8,7 @@ use App\Models\Target;
 use Dom\HTMLDocument;
 use GuzzleHttp\Handler\CurlHandler;
 use GuzzleHttp\Psr7\FnStream;
+use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -31,7 +32,7 @@ class PassiveHttpAssessmentService
         private AiAdvisoryService $ai,
     ) {}
 
-    public function assess(Target $target, bool $connectionOnly = false): AssessmentSession
+    public function assess(Target $target, bool $connectionOnly = false, ?string $pagePath = null): AssessmentSession
     {
         if (! $target->hasRecordedAuthorization()) {
             throw new RuntimeException('An active target with recorded authorization and owner or instructor approval is required.');
@@ -56,7 +57,19 @@ class PassiveHttpAssessmentService
         if (! $target->permitsPort((int) $port)) {
             throw new RuntimeException('The URL port is not listed in this target’s permitted ports.');
         }
-        if ($target->is_demo || ! $target->permitsUrl($target->url)) {
+        $url = $target->url;
+        if (! $connectionOnly && filled($pagePath)) {
+            if (! preg_match('~^/(?!/)[^?#\x00-\x20]*$~D', $pagePath)) {
+                throw new RuntimeException('Enter an approved page path starting with a single slash, such as /app/help.');
+            }
+
+            $url = (string) (new Uri($target->url))->withPath($pagePath);
+            if (strlen($url) > 255) {
+                throw new RuntimeException('The resulting page URL exceeds 255 characters.');
+            }
+        }
+
+        if ($target->is_demo || ! $target->permitsUrl($url)) {
             throw new RuntimeException('This URL is excluded from live assessment.');
         }
 
@@ -83,8 +96,8 @@ class PassiveHttpAssessmentService
                 ->timeout(8)
                 ->withUserAgent('CoolMaster-Authorized-Passive-Assessment/1.0');
             $response = $connectionOnly
-                ? $client->head($target->url)
-                : $client->withOptions(['sink' => $this->pageSampleSink()])->get($target->url);
+                ? $client->head($url)
+                : $client->withOptions(['sink' => $this->pageSampleSink()])->get($url);
         } catch (ConnectionException $exception) {
             throw new RuntimeException("Could not complete the {$protocol} request to the registered target.", previous: $exception);
         }
@@ -98,6 +111,7 @@ class PassiveHttpAssessmentService
             ...$pageReview['issues'],
         ];
         $status = $response->status();
+        $firstByteSeconds = $response->handlerStats()['starttransfer_time'] ?? null;
         $cookieOutcome = $cookies === []
             ? 'The response did not set cookies.'
             : 'Reviewed attributes on cookies set by the response.';
@@ -106,7 +120,7 @@ class PassiveHttpAssessmentService
             $evidence .= ' Candidate observations: '.count($issues).". {$cookieOutcome} ".$pageReview['outcome'];
         }
 
-        $methodology = "One {$protocol} {$method} request to {$target->url}. Redirects were disabled.";
+        $methodology = "One {$protocol} {$method} request to {$url}. Redirects were disabled.";
         if ($isHttps) {
             $methodology .= ' TLS certificate verification was enabled.';
         }
@@ -125,9 +139,13 @@ class PassiveHttpAssessmentService
             'category' => $connectionOnly ? null : 'Security Configuration',
             'evidence' => $evidence,
             'scan_result' => [
-                'url' => $target->url,
+                'url' => $url,
                 'port' => $port,
+                'method' => $method,
+                'http_version' => $response->toPsrResponse()->getProtocolVersion(),
                 'http_status' => $status,
+                'first_byte_ms' => is_numeric($firstByteSeconds) ? (int) round((float) $firstByteSeconds * 1000) : null,
+                'redirect_received' => in_array($status, [301, 302, 303, 307, 308], true) && filled($response->header('Location')),
                 'cookie_outcome' => $connectionOnly ? null : $cookieOutcome,
                 'html_outcome' => $pageReview['outcome'] ?? null,
             ],
@@ -139,9 +157,9 @@ class PassiveHttpAssessmentService
 
         $reviews = $this->ai->reviewPassiveAlerts($issues, $protocol, $status);
 
-        return DB::transaction(function () use ($target, $issues, $reviews, $status, $protocol, $session): AssessmentSession {
+        return DB::transaction(function () use ($target, $url, $issues, $reviews, $status, $protocol, $session): AssessmentSession {
             Target::query()->whereKey($target->id)->lockForUpdate()->firstOrFail();
-            $session['scan_result']['finding_ids'] = $this->recordFindings($target, $issues, $reviews, $status, $protocol);
+            $session['scan_result']['finding_ids'] = $this->recordFindings($target, $url, $issues, $reviews, $status, $protocol);
 
             return $target->sessions()->create($session);
         }, attempts: 3);
@@ -152,7 +170,7 @@ class PassiveHttpAssessmentService
      * @param  list<array{interpretation: string, remediation: string, validation: string, severity: string, provider: string}>  $reviews
      * @return list<int>
      */
-    private function recordFindings(Target $target, array $issues, array $reviews, int $status, string $protocol): array
+    private function recordFindings(Target $target, string $url, array $issues, array $reviews, int $status, string $protocol): array
     {
         $findingIds = [];
 
@@ -164,6 +182,7 @@ class PassiveHttpAssessmentService
                 'target_id' => $target->id,
                 'title' => $issue['title'],
                 'source' => self::FINDING_SOURCE,
+                'affected_url' => $url,
             ];
             $finding = Finding::query()->where($identity)
                 ->whereIn('evidence', [$evidence, $legacyEvidence])
@@ -182,12 +201,11 @@ class PassiveHttpAssessmentService
             $finding->fill([
                 'status' => 'Needs Review',
                 'affected_component' => $target->host,
-                'affected_url' => $target->url,
                 'category' => 'Security Configuration',
                 'severity' => $issue['severity'],
                 'evidence' => $evidence,
                 'ai_interpretation' => $advisory['interpretation'],
-                'reproduction_notes' => "One {$protocol} GET request to the registered URL. Redirects were disabled.",
+                'reproduction_notes' => "One {$protocol} GET request to the approved page. Redirects were disabled.",
                 'remediation' => $advisory['remediation'] ?: $issue['remediation'],
             ]);
             $finding->forceFill(['ai_advisory' => $advisory])->save();
@@ -232,7 +250,7 @@ class PassiveHttpAssessmentService
         $issues = [];
 
         foreach ($document->querySelectorAll('form') as $form) {
-            if ($form->querySelector('input[type="password" i]:not([disabled]):not([form])') === null) {
+            if ($form->querySelector('input[type="password" i][name]:not([name=""]):not([disabled]):not([form])') === null) {
                 continue;
             }
 
@@ -246,7 +264,7 @@ class PassiveHttpAssessmentService
                 ];
             }
 
-            if ($isHttps && str_starts_with(strtolower(trim($form->getAttribute('action') ?? '')), 'http://')) {
+            if ($isHttps && $method !== 'dialog' && str_starts_with(strtolower(trim($form->getAttribute('action') ?? '')), 'http://')) {
                 $issues['password_http'] = [
                     'title' => 'Password form targets plaintext HTTP',
                     'severity' => 'Medium',
@@ -352,12 +370,25 @@ class PassiveHttpAssessmentService
             ];
         }
 
-        if (empty($headers['referrer-policy'])) {
+        $referrerHeader = strtolower(implode(',', $headers['referrer-policy'] ?? []));
+        $referrerPolicies = array_intersect(array_map('trim', explode(',', $referrerHeader)), [
+            'no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin',
+            'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url',
+        ]);
+
+        if (trim($referrerHeader) === '') {
             $issues[] = [
                 'title' => 'Missing Referrer-Policy header',
                 'severity' => 'Low',
                 'evidence' => 'The response did not include Referrer-Policy.',
                 'remediation' => 'Set a deliberate Referrer-Policy, such as strict-origin-when-cross-origin, based on application requirements.',
+            ];
+        } elseif (end($referrerPolicies) === 'unsafe-url') {
+            $issues[] = [
+                'title' => 'Overly permissive Referrer-Policy',
+                'severity' => 'Low',
+                'evidence' => 'The Referrer-Policy header’s last recognized value is unsafe-url. Browsers that apply it can send the referring URL path and query to other origins.',
+                'remediation' => 'Use a less permissive referrer policy, such as strict-origin-when-cross-origin or no-referrer.',
             ];
         }
 

@@ -9,6 +9,7 @@ use App\Services\PassiveHttpAssessmentService;
 use Closure;
 use GuzzleHttp\Handler\CurlFactory;
 use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\TransferStats;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -45,13 +46,14 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             'Content-Security-Policy' => "default-src 'self'; frame-ancestors 'none'",
             'X-Content-Type-Options' => 'nosniff',
             'Strict-Transport-Security' => 'max-age=31536000',
-            'Referrer-Policy' => 'strict-origin-when-cross-origin',
+            'Referrer-Policy' => 'unsafe-url, strict-origin-when-cross-origin',
         ];
         $alertHeaders = [
             ...$secureHeaders,
             'Content-Security-Policy' => 'script-src https://cdn.example/frame-ancestors',
             'Strict-Transport-Security' => 'x-max-age=31536000',
             'X-Frame-Options' => 'ALLOWALL',
+            'Referrer-Policy' => ['no-referrer', 'unsafe-url, unsupported-token'],
         ];
         Http::fake([
             'https://8.8.8.8:8443/' => Http::sequence()
@@ -74,7 +76,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $this->withSession(['assessor_authenticated' => true]);
         $this->get(route('targets.index'))->assertOk()
             ->assertSee('Run connection check')
-            ->assertSee('Run OWASP passive scan');
+            ->assertSee('>Run OWASP</button>', false);
 
         $destination = route('targets.index').'#target-'.$target->id;
         $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination);
@@ -94,6 +96,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $this->assertSame([
             'Missing or ineffective HSTS header',
             'Missing clickjacking protection header',
+            'Overly permissive Referrer-Policy',
         ], $findings->pluck('title')->all());
         $hstsFinding = $findings[0];
         $frameFinding = $findings[1];
@@ -122,7 +125,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
 
         $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination);
         $this->get(route('targets.index'))->assertOk()->assertSee('Confirmed')->assertSee('Rejected');
-        $this->assertDatabaseCount('findings', 2);
+        $this->assertDatabaseCount('findings', 3);
 
         $this->post(route('targets.passive-assessment', $target))->assertRedirect($destination);
         $this->get(route('targets.index'))->assertOk()
@@ -180,7 +183,7 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             ->assertSee('Plain HTTP')
             ->assertSee('Connection interpretation')
             ->assertSee('Local guidance')
-            ->assertSee('Run the OWASP passive scan to list alerts here.');
+            ->assertSee('Select Run OWASP to check for alerts.');
 
         $this->post($scanUrl, ['check' => 'passive'])->assertRedirect($destination)->assertSessionHas('success');
         $this->assertDatabaseHas('assessment_sessions', ['target_id' => $target->id, 'name' => PassiveHttpAssessmentService::LOCAL_SESSION_NAME]);
@@ -274,6 +277,11 @@ class PassiveHttpAssessmentServiceTest extends TestCase
         $groqUrl = 'https://api.groq.com/openai/v1/chat/completions';
         $targetUrl = 'https://8.8.8.8:8443/private-scope-fixture/';
         Http::preventStrayRequests();
+        Http::globalOptions([
+            'on_stats' => static fn (TransferStats $stats): TransferStats => new TransferStats(
+                $stats->getRequest(), $stats->getResponse(), handlerStats: ['starttransfer_time' => 0.042],
+            ),
+        ]);
         Http::fake([
             $targetUrl => Http::response('', 302, [
                 'Location' => 'https://outside.example/',
@@ -300,10 +308,19 @@ class PassiveHttpAssessmentServiceTest extends TestCase
             ->post(route('targets.passive-assessment', $target), ['check' => 'connection'])
             ->assertRedirect(route('targets.index').'#target-'.$target->id);
 
-        $this->assertSame('Groq', $target->connectionChecks()->sole()->scan_result['connection_advisory']['provider']);
+        $result = $target->connectionChecks()->sole()->scan_result;
+        $this->assertSame('Groq', $result['connection_advisory']['provider']);
+        $this->assertSame('HEAD', $result['method']);
+        $this->assertSame('1.1', $result['http_version']);
+        $this->assertSame(42, $result['first_byte_ms']);
+        $this->assertTrue($result['redirect_received']);
         $this->assertDatabaseEmpty('findings');
         $this->get(route('targets.index'))->assertOk()
-            ->assertSee('The endpoint responded with an HTTP redirect over verified TLS.');
+            ->assertSee('The endpoint responded with an HTTP redirect over verified TLS.')
+            ->assertSee('Time to first byte')
+            ->assertSee('42 ms')
+            ->assertSee('Received. The check stopped at the registered URL.')
+            ->assertDontSee('outside.example');
         Http::assertSentCount(2);
         Http::assertSent(fn (Request $request): bool => $request->url() === $groqUrl
             && $request->method() === 'POST'

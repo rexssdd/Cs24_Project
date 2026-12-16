@@ -61,7 +61,7 @@
                             <form method="post" action="{{ route('targets.passive-assessment', $target) }}" data-busy-label="Reviewing the registered page…">
                                 @csrf
                                 <input type="hidden" name="check" value="passive">
-                                <button class="button primary" type="submit">Run OWASP passive scan</button>
+                                <button class="button primary" type="submit">Run OWASP</button>
                             </form>
                         @endif
                         <a class="button" href="{{ route('findings.index', ['target_id' => $target->id]) }}">View all alerts ({{ $target->findings_count }})</a>
@@ -77,8 +77,17 @@
                                         @if($connection)
                                             <tr><th scope="row">Endpoint</th><td>{{ $connection['url'] }}</td></tr>
                                             <tr><th scope="row">Port</th><td>{{ $connection['port'] }}/TCP</td></tr>
-                                            <tr><th scope="row">Response</th><td>HTTP {{ $connection['http_status'] }}</td></tr>
+                                            <tr><th scope="row">Response</th><td>HTTP {{ $connection['http_status'] }} @if(isset($connection['http_version'])) (HTTP/{{ $connection['http_version'] }}) @endif</td></tr>
+                                            @if(isset($connection['method']))
+                                                <tr><th scope="row">Request method</th><td>{{ $connection['method'] }}</td></tr>
+                                            @endif
+                                            @if(isset($connection['first_byte_ms']))
+                                                <tr><th scope="row">Time to first byte</th><td>{{ $connection['first_byte_ms'] }} ms</td></tr>
+                                            @endif
                                             <tr><th scope="row">TLS certificate</th><td>{{ parse_url($connection['url'], PHP_URL_SCHEME) === 'https' ? 'Verified' : 'Plain HTTP' }}</td></tr>
+                                            @if($connection['redirect_received'] ?? false)
+                                                <tr><th scope="row">Redirect</th><td>Received. The check stopped at the registered URL.</td></tr>
+                                            @endif
                                         @else
                                             <tr><th scope="row">Recorded result</th><td>{{ $lastConnection->evidence }}</td></tr>
                                         @endif
@@ -95,6 +104,13 @@
                                 <p>{{ $lastScan->id === $scanRunId ? 'Scan just completed' : 'Latest completed scan' }} <time datetime="{{ $lastScan->created_at->toAtomString() }}">{{ $lastScan->created_at->format('M j, Y · H:i T') }}</time></p>
                             @endif
                             @if($result)
+                                @if(isset($result['method']))
+                                    <p>Passive scan response {{ $result['method'] }} · HTTP {{ $result['http_status'] }}
+                                        @if($result['redirect_received'] ?? false)
+                                            · Redirect received
+                                        @endif
+                                    </p>
+                                @endif
                                 <p>{{ $result['cookie_outcome'] }}</p>
                                 @if(isset($result['html_outcome']))
                                     <p>{{ $result['html_outcome'] }}</p>
@@ -121,7 +137,7 @@
                                                 @elseif($result)
                                                     No passive alerts were found in this response.
                                                 @else
-                                                    Run the OWASP passive scan to list alerts here.
+                                                    Select Run OWASP to check for alerts.
                                                 @endif
                                             </td></tr>
                                         @endforelse
