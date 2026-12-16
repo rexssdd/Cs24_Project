@@ -26,9 +26,13 @@ class AssessmentWorkflowTest extends TestCase
                 'remediation' => 'Review the browser security headers.',
                 'validation' => 'Compare the local configuration to the recorded response.',
                 'severity' => 'Critical',
+                'category' => 'Security Configuration',
+                'decision_rationale' => 'The response shows a missing header. Impact remains unverified.',
+                'report_remediation' => 'Review the header policy and apply it consistently.',
             ])]]],
         ])]);
         $finding = $this->withFinding($this->target(), 'Sensitive internal title', 'Confirmed', 'Low');
+        $originalVerification = $finding->only(['category', 'justification', 'remediation']);
 
         $this->post(route('findings.advisory', $finding), ['evidence_excerpt' => 'A browser header was absent.'])
             ->assertSessionHasErrors('approved_excerpt');
@@ -46,6 +50,13 @@ class AssessmentWorkflowTest extends TestCase
         $this->assertSame('Critical', $finding->ai_advisory['severity']);
         $this->assertSame('Low', $finding->severity);
         $this->assertSame('Confirmed', $finding->status);
+        $this->assertSame($originalVerification, $finding->only(['category', 'justification', 'remediation']));
+
+        $this->get(route('findings.show', $finding))
+            ->assertOk()
+            ->assertSeeText('Suggested assessment category')
+            ->assertSeeText('The response shows a missing header. Impact remains unverified.')
+            ->assertSeeText('Review the header policy and apply it consistently.');
         Http::assertSent(fn (Request $request) => str_contains($request->body(), 'A browser header was absent.')
             && ! str_contains($request->body(), 'Sensitive internal title')
             && ! str_contains($request->body(), 'internal-evidence-fixture'));

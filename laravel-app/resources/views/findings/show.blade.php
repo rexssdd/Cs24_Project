@@ -52,6 +52,26 @@
         <article class="panel">
             <h2>Assessor verification</h2>
             <p>Use the recorded evidence to decide the status and final severity.</p>
+            @php
+                $advisory = $finding->ai_advisory ?? [];
+            @endphp
+            @if(isset($advisory['category']) || isset($advisory['decision_rationale']) || isset($advisory['report_remediation']))
+                <section class="ai-box" aria-labelledby="assessor-suggestions">
+                    <h3 id="assessor-suggestions">AI suggestions for verification</h3>
+                    @isset($advisory['category'])
+                        <h4>Suggested assessment category</h4>
+                        <p>{{ $advisory['category'] }}</p>
+                    @endisset
+                    @isset($advisory['decision_rationale'])
+                        <h4>Suggested risk and decision rationale</h4>
+                        <p class="advisory-copy">{{ $advisory['decision_rationale'] }}</p>
+                    @endisset
+                    @isset($advisory['report_remediation'])
+                        <h4>Suggested remediation for the report</h4>
+                        <p class="advisory-copy">{{ $advisory['report_remediation'] }}</p>
+                    @endisset
+                </section>
+            @endif
             <form method="post" action="{{ route('findings.update', $finding) }}" class="verify-form">
                 @csrf @method('PUT')
                 <label>Verification status
